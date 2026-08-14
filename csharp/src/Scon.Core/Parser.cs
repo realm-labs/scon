@@ -25,7 +25,7 @@ internal sealed class Parser
     private AstMember ParseMember()
     {
         SkipTrivia();
-        if (Match("include")) { var include = Previous(); SkipInlineTrivia(); var path = ParseString(); if (path.Parts.Any(p => p is StringInterpolation)) throw new SconException(ErrorCode.UnexpectedToken, "include path must be a literal string", path.Span); return new AstInclude(path, new(include.Span.Start, path.Span.End)); }
+        if (Match("include")) { var include = Previous(); Expect("ws", "include path must be separated by horizontal whitespace"); var path = ParseString(); if (path.Parts.Any(p => p is StringInterpolation)) throw new SconException(ErrorCode.UnexpectedToken, "include path must be a literal string", path.Span); return new AstInclude(path, new(include.Span.Start, path.Span.End)); }
         if (Match("...")) { var spread = Previous(); SkipInlineTrivia(); var sub = ParseSubstitution(); return new AstObjectSpread(sub, new(spread.Span.Start, sub.Span.End)); }
         var pathNode = ParsePath(); SkipInlineTrivia();
         AstValue value;

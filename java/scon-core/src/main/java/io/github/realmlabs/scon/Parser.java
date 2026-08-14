@@ -64,7 +64,7 @@ final class Parser {
         skipTrivia();
         if (match("include")) {
             var include = previous();
-            skipInlineTrivia();
+            expect("ws", "include path must be separated by horizontal whitespace");
             var path = parseString();
             if (path.parts().stream().anyMatch(Ast.StringInterpolation.class::isInstance)) {
                 throw new SconException(ErrorCode.UnexpectedToken, "include path must be a literal string", path.span());

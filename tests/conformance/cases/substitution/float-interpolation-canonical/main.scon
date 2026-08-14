@@ -1,4 +1,9 @@
 whole = 1e3
 fraction = 1.25
 negative_zero = -0.0
-text = "${whole}|${fraction}|${negative_zero}"
+large_fixed = 1e20
+large_scientific = 1e21
+small_fixed = 1e-6
+small_scientific = 1e-7
+precise = 1.234567890123456e30
+text = "${whole}|${fraction}|${negative_zero}|${large_fixed}|${large_scientific}|${small_fixed}|${small_scientific}|${precise}"

@@ -2,5 +2,10 @@
   "whole": 1000.0,
   "fraction": 1.25,
   "negative_zero": -0.0,
-  "text": "1000.0|1.25|-0.0"
+  "large_fixed": 1e20,
+  "large_scientific": 1e21,
+  "small_fixed": 1e-6,
+  "small_scientific": 1e-7,
+  "precise": 1.234567890123456e30,
+  "text": "1000.0|1.25|-0.0|100000000000000000000.0|1e+21|0.000001|1e-7|1.234567890123456e+30"
 }

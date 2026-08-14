@@ -30,7 +30,7 @@ public sealed interface SconNumber {
     }
 
     public data class F64(val value: Double) : SconNumber {
-        override fun toSconString(): String = value.toString()
+        override fun toSconString(): String = canonicalF64Text(value)
         override fun asLongOrNull(): Long? = null
         override fun asULongOrNull(): ULong? = null
         override fun asDouble(): Double = value
@@ -43,6 +43,8 @@ public sealed interface SconNumber {
                     ?: throw invalidNumber(raw)
                 if (!value.isFinite()) throw invalidNumber(raw)
                 F64(value)
+            } else if (raw == "-0") {
+                throw invalidNumber(raw)
             } else if (raw.startsWith("-")) {
                 I64(raw.toLongOrNull() ?: throw invalidNumber(raw))
             } else {
@@ -59,4 +61,38 @@ public sealed interface SconNumber {
             )
     }
 
+}
+
+private fun canonicalF64Text(value: Double): String {
+    if (value == 0.0) {
+        return if (value.toRawBits() < 0) "-0.0" else "0.0"
+    }
+    return normalizeShortestDecimal(value.toString())
+}
+
+private fun normalizeShortestDecimal(text: String): String {
+    val negative = text.startsWith('-')
+    val unsigned = if (negative) text.substring(1) else text
+    val exponentAt = unsigned.indexOfAny(charArrayOf('e', 'E'))
+    val significand = if (exponentAt >= 0) unsigned.substring(0, exponentAt) else unsigned
+    val explicitExponent = if (exponentAt >= 0) unsigned.substring(exponentAt + 1).toInt() else 0
+    val pointAt = significand.indexOf('.')
+    val integerDigits = if (pointAt >= 0) pointAt else significand.length
+    var digits = significand.replace(".", "")
+    val leadingZeroes = digits.indexOfFirst { it != '0' }.let { if (it < 0) digits.length else it }
+    if (leadingZeroes == digits.length) return if (negative) "-0.0" else "0.0"
+    digits = digits.substring(leadingZeroes).trimEnd('0')
+    val decimalPosition = integerDigits + explicitExponent - leadingZeroes
+    val scientificExponent = decimalPosition - 1
+    val body = if (scientificExponent in -6..20) {
+        when {
+            decimalPosition <= 0 -> "0." + "0".repeat(-decimalPosition) + digits
+            decimalPosition >= digits.length -> digits + "0".repeat(decimalPosition - digits.length) + ".0"
+            else -> digits.substring(0, decimalPosition) + "." + digits.substring(decimalPosition)
+        }
+    } else {
+        val mantissa = if (digits.length == 1) digits else digits.substring(0, 1) + "." + digits.substring(1)
+        mantissa + "e" + (if (scientificExponent >= 0) "+" else "") + scientificExponent
+    }
+    return if (negative) "-$body" else body
 }

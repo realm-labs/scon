@@ -189,7 +189,7 @@ class Parser:
         self._skip_trivia()
         if self._match("include"):
             include = self._previous()
-            self._skip_inline_trivia()
+            self._expect("ws", "include path must be separated by horizontal whitespace")
             path = self._parse_string()
             if any(isinstance(part, StringInterpolationPart) for part in path.parts):
                 raise SconError("UnexpectedToken", "include path must be a literal string", path.span)

@@ -197,7 +197,9 @@ func (p *parser) parseObjectMember() (astMember, error) {
 	p.skipTrivia()
 	if p.match(tokInclude) {
 		inc := p.previous()
-		p.skipInlineTrivia()
+		if _, err := p.expect(tokWhitespace, "include path must be separated by horizontal whitespace"); err != nil {
+			return nil, err
+		}
 		path, err := p.parseString()
 		if err != nil {
 			return nil, err

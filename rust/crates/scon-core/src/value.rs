@@ -33,7 +33,11 @@ impl Number {
                 .ok_or_else(|| invalid_number(format!("non-finite float literal `{text}`")));
         }
 
-        if text.starts_with('-') {
+        if text == "-0" {
+            Err(invalid_number(
+                "integer negative zero is invalid".to_string(),
+            ))
+        } else if text.starts_with('-') {
             text.parse::<i64>()
                 .map(Self::I64)
                 .map_err(|err| invalid_number(format!("invalid signed integer `{text}`: {err}")))
@@ -86,16 +90,84 @@ impl fmt::Display for Number {
         match self {
             Self::I64(value) => write!(f, "{value}"),
             Self::U64(value) => write!(f, "{value}"),
-            Self::F64(value) => {
-                let text = value.to_string();
-                if text.contains(['.', 'e', 'E']) {
-                    f.write_str(&text)
-                } else {
-                    write!(f, "{text}.0")
-                }
-            }
+            Self::F64(value) => f.write_str(&canonical_f64_text(*value)),
         }
     }
+}
+
+fn canonical_f64_text(value: f64) -> String {
+    if value == 0.0 {
+        return if value.is_sign_negative() {
+            "-0.0".to_string()
+        } else {
+            "0.0".to_string()
+        };
+    }
+
+    normalize_shortest_decimal(&value.to_string())
+}
+
+fn normalize_shortest_decimal(text: &str) -> String {
+    let (negative, unsigned) = text
+        .strip_prefix('-')
+        .map_or((false, text), |rest| (true, rest));
+    let exponent_at = unsigned.find(['e', 'E']);
+    let (significand, explicit_exponent) = exponent_at.map_or((unsigned, 0i32), |index| {
+        (
+            &unsigned[..index],
+            unsigned[index + 1..]
+                .parse::<i32>()
+                .expect("native f64 exponent is valid"),
+        )
+    });
+    let point_at = significand.find('.');
+    let integer_digits = point_at.unwrap_or(significand.len());
+    let mut digits = significand.replace('.', "");
+    let mut decimal_position = integer_digits as i32 + explicit_exponent;
+
+    let leading_zeroes = digits.bytes().take_while(|byte| *byte == b'0').count();
+    if leading_zeroes == digits.len() {
+        return if negative { "-0.0" } else { "0.0" }.to_string();
+    }
+    digits.drain(..leading_zeroes);
+    decimal_position -= leading_zeroes as i32;
+    while digits.len() > 1 && digits.ends_with('0') {
+        digits.pop();
+    }
+
+    let scientific_exponent = decimal_position - 1;
+    let mut out = String::new();
+    if negative {
+        out.push('-');
+    }
+    if (-6..=20).contains(&scientific_exponent) {
+        if decimal_position <= 0 {
+            out.push_str("0.");
+            out.push_str(&"0".repeat((-decimal_position) as usize));
+            out.push_str(&digits);
+        } else if decimal_position as usize >= digits.len() {
+            out.push_str(&digits);
+            out.push_str(&"0".repeat(decimal_position as usize - digits.len()));
+            out.push_str(".0");
+        } else {
+            let point = decimal_position as usize;
+            out.push_str(&digits[..point]);
+            out.push('.');
+            out.push_str(&digits[point..]);
+        }
+    } else {
+        out.push(digits.as_bytes()[0] as char);
+        if digits.len() > 1 {
+            out.push('.');
+            out.push_str(&digits[1..]);
+        }
+        out.push('e');
+        if scientific_exponent >= 0 {
+            out.push('+');
+        }
+        out.push_str(&scientific_exponent.to_string());
+    }
+    out
 }
 
 fn invalid_number(message: String) -> Error {

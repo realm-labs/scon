@@ -59,7 +59,7 @@ internal class Parser(
         skipTrivia()
         if (matches(SconTokenKind.Include)) {
             val include = previous()
-            skipInlineTrivia()
+            expect(SconTokenKind.Whitespace, "include path must be separated by horizontal whitespace")
             val path = parseString()
             if (path.parts.any { it is AstStringInterpolationPart }) {
                 throw SconException(

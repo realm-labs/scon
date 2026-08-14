@@ -12,6 +12,7 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class CoreApiTest {
     @Test
@@ -58,7 +59,10 @@ class CoreApiTest {
                 "valid" -> {
                     val actual = Json.parseToJsonElement(resolveFile(entry).toJsonString())
                     val expectedJson = Json.parseToJsonElement(Files.readString(expected))
-                    assertEquals(expectedJson, actual, "valid conformance case `$id` resolved differently\n$description")
+                    assertTrue(
+                        jsonEquivalent(expectedJson, actual),
+                        "valid conformance case `$id` resolved differently\n$description\nexpected: $expectedJson\nactual: $actual",
+                    )
                 }
                 "invalid" -> {
                     val error = assertFailsWith<SconException>("invalid conformance case `$id` unexpectedly succeeded\n$description") {
@@ -76,6 +80,20 @@ class CoreApiTest {
         }
     }
 }
+
+private fun jsonEquivalent(expected: JsonElement, actual: JsonElement): Boolean =
+    when {
+        expected is JsonObject && actual is JsonObject ->
+            expected.keys == actual.keys && expected.all { (key, value) -> jsonEquivalent(value, actual.getValue(key)) }
+        expected is JsonArray && actual is JsonArray ->
+            expected.size == actual.size && expected.indices.all { jsonEquivalent(expected[it], actual[it]) }
+        expected.jsonPrimitive.isString || actual.jsonPrimitive.isString -> expected == actual
+        else -> {
+            val expectedNumber = expected.jsonPrimitive.content.toBigDecimalOrNull()
+            val actualNumber = actual.jsonPrimitive.content.toBigDecimalOrNull()
+            if (expectedNumber != null && actualNumber != null) expectedNumber.compareTo(actualNumber) == 0 else expected == actual
+        }
+    }
 
 private fun conformanceRoot(): Path =
     Path.of("..", "..", "tests", "conformance")

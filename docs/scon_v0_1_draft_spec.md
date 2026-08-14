@@ -4,7 +4,7 @@
 **Status:** Draft v0.1  
 **Resolution model:** single sequential model; no profiles  
 **Audience:** parser implementers, runtime maintainers, tool authors  
-**Last edited:** 2026-05-30
+**Last edited:** 2026-08-14
 
 This document is self-contained. It does not depend on any previous draft, compatibility profile, or external version history.
 
@@ -431,7 +431,8 @@ u64  non-negative integers in [0, 2^64 - 1]
 f64  finite IEEE-754 binary64 values for literals containing '.', 'e', or 'E'
 ```
 
-An integer outside the corresponding range is invalid. A floating-point literal
+The integer literal `-0` is invalid; zero must be written as `0`. An integer
+outside the corresponding range is invalid. A floating-point literal
 that parses to NaN or infinity is invalid. Binary64 parsing uses round-to-nearest,
 ties-to-even. Finite underflow, including underflow to signed zero, is allowed.
 
@@ -698,6 +699,10 @@ url = "http://${host}:${port}"
 ```
 
 Interpolation is resolved immediately when the string value is evaluated.
+Because interpolation is itself inside a double-quoted string, its path segments
+must use unquoted, non-reserved identifiers. To reference a quoted path segment,
+use a full-value substitution outside a string or assign the value to an
+identifier-only path first.
 
 Allowed interpolation value types:
 
@@ -721,12 +726,31 @@ Interpolation converts values to text as follows:
 string   the string value unchanged
 boolean  "true" or "false"
 i64/u64  base-10 integer text with no leading zeroes
-f64      the shortest round-trippable decimal text; if it contains neither a
-         decimal point nor an exponent, append ".0"
+f64      the canonical binary64 text defined below
 ```
 
-The `f64` rule preserves the distinction between an integer literal and a
-floating-point literal. For example, interpolating `1e3` produces `"1000.0"`.
+Canonical binary64 text is obtained from the shortest round-trippable decimal
+significand, choosing the nearest decimal and resolving an exact tie by an even
+significand. Decimal exponent values from -6 through 20 use ordinary decimal
+notation; all others use scientific notation. Scientific notation uses a
+lowercase `e`, an explicit exponent sign, and no exponent leading zeroes.
+Insignificant trailing zeroes are removed. Ordinary notation with no fractional
+digits ends in `.0`; scientific notation with a one-digit significand does not
+add `.0` before the exponent. Negative zero is rendered as `-0.0`.
+
+Examples:
+
+```text
+1e3   -> "1000.0"
+1e20  -> "100000000000000000000.0"
+1e21  -> "1e+21"
+1e-6  -> "0.000001"
+1e-7  -> "1e-7"
+-0.0  -> "-0.0"
+```
+
+This rule preserves the distinction between integer and floating-point values
+while producing the same interpolation text on every platform.
 
 Invalid:
 
@@ -1352,7 +1376,7 @@ message: key "server.port" is already defined in the local layer
 Whitespace and comments are simplified for readability.
 
 ```ebnf
-document        = ws, object_body?, ws, EOF ;
+document        = ws, [ object | object_body ], ws, EOF ;
 
 object          = "{", ws, object_body?, ws, "}" ;
 
@@ -1401,6 +1425,26 @@ array_spread    = "...", hws, substitution ;
 
 substitution    = "${", path, "}" ;
 
+string          = '"', { string_character | escape | interpolation }, '"' ;
+
+string_no_interpolation
+                = '"', { string_character | escape }, '"' ;
+
+interpolation   = "${", interpolation_path, "}" ;
+
+interpolation_path
+                = identifier, (".", identifier)* ;
+
+string_character
+                = any Unicode scalar value except '"', "\\", U+0000..U+001F,
+                  and the first character of an unescaped "${" sequence ;
+
+escape          = "\\", ('"' | "\\" | "/" | "b" | "f" | "n" | "r" | "t" | "$" )
+                | unicode_escape ;
+
+unicode_escape  = "\\u", HEX_DIGIT, HEX_DIGIT, HEX_DIGIT, HEX_DIGIT
+                  - surrogate code units U+D800..U+DFFF ;
+
 path            = path_segment, (".", path_segment)* ;
 
 path_segment    = identifier
@@ -1415,7 +1459,13 @@ boolean         = "true" | "false" ;
 
 null            = "null" ;
 
-number          = [ "-" ], int, [ frac ], [ exp ] ;
+number          = integer | float ;
+
+integer         = "0"
+                | NONZERO_DIGIT, { DIGIT }
+                | "-", NONZERO_DIGIT, { DIGIT } ;
+
+float           = [ "-" ], int, (frac, [ exp ] | exp) ;
 
 int             = "0" | NONZERO_DIGIT, { DIGIT } ;
 frac            = ".", DIGIT, { DIGIT } ;
@@ -1423,7 +1473,7 @@ exp             = ( "e" | "E" ), [ "+" | "-" ], DIGIT, { DIGIT } ;
 
 hws             = { " " | "\t" } ;
 hws1            = ( " " | "\t" ), hws ;
-ws              = { hws | newline | comment } ;
+ws              = { " " | "\t" | newline | comment } ;
 newline         = "\n" ;
 comment         = ( "#" | "//" ), { any character except "\n" } ;
 ```

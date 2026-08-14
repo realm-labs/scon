@@ -39,6 +39,9 @@ func ParseNumber(raw string) (Number, error) {
 		return Number{kind: NumberF64, f64: v}, nil
 	}
 	if strings.HasPrefix(raw, "-") {
+		if raw == "-0" {
+			return Number{}, simpleError(InvalidNumber, "integer negative zero is invalid")
+		}
 		v, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
 			return Number{}, simpleError(InvalidNumber, "invalid SCON number: "+raw)
@@ -92,12 +95,71 @@ func (n Number) String() string {
 	case NumberU64:
 		return strconv.FormatUint(n.u64, 10)
 	default:
-		text := strconv.FormatFloat(n.f64, 'g', -1, 64)
-		if !strings.ContainsAny(text, ".eE") {
-			text += ".0"
-		}
-		return text
+		return canonicalF64Text(n.f64)
 	}
+}
+
+func canonicalF64Text(value float64) string {
+	if value == 0 {
+		if math.Signbit(value) {
+			return "-0.0"
+		}
+		return "0.0"
+	}
+	return normalizeShortestDecimal(strconv.FormatFloat(value, 'g', -1, 64))
+}
+
+func normalizeShortestDecimal(text string) string {
+	negative := strings.HasPrefix(text, "-")
+	unsigned := strings.TrimPrefix(text, "-")
+	exponentAt := strings.IndexAny(unsigned, "eE")
+	significand := unsigned
+	explicitExponent := 0
+	if exponentAt >= 0 {
+		significand = unsigned[:exponentAt]
+		explicitExponent, _ = strconv.Atoi(unsigned[exponentAt+1:])
+	}
+	pointAt := strings.IndexByte(significand, '.')
+	integerDigits := pointAt
+	if pointAt < 0 {
+		integerDigits = len(significand)
+	}
+	digits := strings.ReplaceAll(significand, ".", "")
+	leadingZeroes := len(digits) - len(strings.TrimLeft(digits, "0"))
+	if leadingZeroes == len(digits) {
+		if negative {
+			return "-0.0"
+		}
+		return "0.0"
+	}
+	digits = strings.TrimRight(digits[leadingZeroes:], "0")
+	decimalPosition := integerDigits + explicitExponent - leadingZeroes
+	scientificExponent := decimalPosition - 1
+	var body string
+	if scientificExponent >= -6 && scientificExponent <= 20 {
+		switch {
+		case decimalPosition <= 0:
+			body = "0." + strings.Repeat("0", -decimalPosition) + digits
+		case decimalPosition >= len(digits):
+			body = digits + strings.Repeat("0", decimalPosition-len(digits)) + ".0"
+		default:
+			body = digits[:decimalPosition] + "." + digits[decimalPosition:]
+		}
+	} else {
+		mantissa := digits[:1]
+		if len(digits) > 1 {
+			mantissa += "." + digits[1:]
+		}
+		exponentSign := ""
+		if scientificExponent >= 0 {
+			exponentSign = "+"
+		}
+		body = mantissa + "e" + exponentSign + strconv.Itoa(scientificExponent)
+	}
+	if negative {
+		return "-" + body
+	}
+	return body
 }
 
 func numberFromReflectSigned(v int64) Number    { return NewI64(v) }

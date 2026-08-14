@@ -9,6 +9,7 @@ public enum SconNumber: Equatable {
             guard let value = Double(raw), value.isFinite else { throw SconError(.InvalidNumber, "invalid SCON number \(raw)") }
             return .f64(value)
         }
+        if raw == "-0" { throw SconError(.InvalidNumber, "integer negative zero is not canonical") }
         if raw.hasPrefix("-") {
             guard let value = Int64(raw) else { throw SconError(.InvalidNumber, "invalid SCON number \(raw)") }
             return .i64(value)
@@ -20,16 +21,55 @@ public enum SconNumber: Equatable {
         switch self {
         case .i64(let value): return String(value)
         case .u64(let value): return String(value)
-        case .f64(let value): return String(value)
+        case .f64(let value): return canonicalF64Text(value)
         }
     }
     var plain: Any {
         switch self {
         case .i64(let value): return value
-        case .u64(let value): return value <= UInt64(Int64.max) ? Int64(value) : String(value)
+        case .u64(let value): return value <= UInt64(Int64.max) ? Int64(value) : value
         case .f64(let value): return value
         }
     }
+}
+
+private func canonicalF64Text(_ value: Double) -> String {
+    if value == 0 { return value.sign == .minus ? "-0.0" : "0.0" }
+    return normalizeShortestDecimal(String(value))
+}
+
+private func normalizeShortestDecimal(_ text: String) -> String {
+    let negative = text.hasPrefix("-")
+    let unsigned = negative ? String(text.dropFirst()) : text
+    let characters = Array(unsigned)
+    let exponentIndex = characters.firstIndex { $0 == "e" || $0 == "E" }
+    let significand = exponentIndex.map { Array(characters[..<$0]) } ?? characters
+    let explicitExponent = exponentIndex.map { Int(String(characters[($0 + 1)...]))! } ?? 0
+    let pointIndex = significand.firstIndex(of: ".") ?? significand.count
+    var digits = significand.filter { $0 != "." }
+    let leadingZeroes = digits.prefix { $0 == "0" }.count
+    digits.removeFirst(leadingZeroes)
+    if digits.isEmpty { return negative ? "-0.0" : "0.0" }
+
+    let decimalPosition = pointIndex + explicitExponent - leadingZeroes
+    while digits.count > 1 && digits.last == "0" { digits.removeLast() }
+    let scientificExponent = decimalPosition - 1
+    let body: String
+    if scientificExponent >= -6 && scientificExponent <= 20 {
+        if decimalPosition <= 0 {
+            body = "0." + String(repeating: "0", count: -decimalPosition) + String(digits)
+        } else if decimalPosition >= digits.count {
+            body = String(digits) + String(repeating: "0", count: decimalPosition - digits.count) + ".0"
+        } else {
+            body = String(digits.prefix(decimalPosition)) + "." + String(digits.dropFirst(decimalPosition))
+        }
+    } else {
+        let significandText = digits.count == 1
+            ? String(digits)
+            : String(digits.prefix(1)) + "." + String(digits.dropFirst())
+        body = significandText + "e" + (scientificExponent >= 0 ? "+" : "") + String(scientificExponent)
+    }
+    return negative ? "-" + body : body
 }
 
 public enum SconValue: Equatable {

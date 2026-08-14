@@ -24,7 +24,7 @@ final class Parser {
     }
     private func parseMember() throws -> AstMember {
         skipTrivia()
-        if match("include") { let inc = previous(); skipInlineTrivia(); let path = try parseString(); if path.parts.contains(where: { if case .interpolation = $0 { true } else { false } }) { throw SconError(.UnexpectedToken, "include path must be a literal string", span: path.span) }; return .include(AstInclude(path: path, span: Span(start: inc.span.start, end: path.span.end))) }
+        if match("include") { let inc = previous(); _ = try expect("ws", "include path must be separated by horizontal whitespace"); let path = try parseString(); if path.parts.contains(where: { if case .interpolation = $0 { true } else { false } }) { throw SconError(.UnexpectedToken, "include path must be a literal string", span: path.span) }; return .include(AstInclude(path: path, span: Span(start: inc.span.start, end: path.span.end))) }
         if match("...") { let spread = previous(); skipInlineTrivia(); let sub = try parseSubstitution(); return .objectSpread(AstObjectSpread(sub: sub, span: Span(start: spread.span.start, end: sub.span.end))) }
         let path = try parsePath(); skipInlineTrivia()
         let value: AstValue

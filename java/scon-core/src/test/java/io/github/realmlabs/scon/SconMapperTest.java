@@ -35,7 +35,7 @@ final class SconMapperTest {
     @Test
     void rejectsMalformedIncludePathsAsSconErrors() {
         var error = assertThrows(SconException.class, () -> Scon.parseString("include \"\\ud800.scon\"\n"));
-        assertEquals(ErrorCode.InvalidIncludePath, error.code());
+        assertEquals(ErrorCode.InvalidEscape, error.code());
     }
 
     @Test

@@ -81,7 +81,7 @@ class Parser {
     this.skipTrivia();
     if (this.match("include")) {
       const include = this.previous();
-      this.skipInlineTrivia();
+      this.expect("ws", "include path must be separated by horizontal whitespace");
       const path = this.parseString();
       if (path.parts.some((part) => part.type === "interpolation")) {
         throw new SconError("UnexpectedToken", "include path must be a literal string", path.span);
