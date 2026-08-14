@@ -1,0 +1,16 @@
+{
+  "base": {
+    "x": 1,
+    "nested": { "z": 2 }
+  },
+  "numbers": [3, 4],
+  "items": [
+    {
+      "x": 1,
+      "nested": { "z": 2 },
+      "copy": { "z": 2 },
+      "expanded": [3, 4],
+      "label": "x=1"
+    }
+  ]
+}

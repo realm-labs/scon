@@ -150,15 +150,23 @@ internal class Lexer(
                         '"', '\\', '/', 'b', 'f', 'n', 'r', 't', '$' -> index++
                         'u' -> {
                             index++
+                            val unicodeStart = index
                             repeat(4) {
                                 if (!peek().isHexDigit()) throw lexError(SconErrorCode.InvalidEscape, "invalid unicode escape", index)
                                 index++
+                            }
+                            val code = source.substring(unicodeStart, index).toInt(16)
+                            if (code in 0xD800..0xDFFF) {
+                                throw lexError(SconErrorCode.InvalidEscape, "unicode surrogate escapes are invalid", unicodeStart)
                             }
                         }
                         else -> throw lexError(SconErrorCode.InvalidEscape, "invalid string escape", index - 1)
                     }
                 }
-                else -> index++
+                else -> {
+                    if (source[index].code < 0x20) throw lexError(SconErrorCode.InvalidCharacter, "control character in string", index)
+                    index++
+                }
             }
         }
         throw lexError(SconErrorCode.UnterminatedString, "unterminated string", start)

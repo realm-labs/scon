@@ -56,6 +56,8 @@ pub(crate) fn eval_resolved_document(
     let mut evaluator = Evaluator {
         root: EvalObject::default(),
         in_progress: vec![Vec::new()],
+        lookup_root: None,
+        lookup_in_progress: None,
         include_stack: file.iter().map(|path| path.to_path_buf()).collect(),
     };
     evaluator.eval_contents(body, &[], file.as_deref(), loader)?;
@@ -68,6 +70,8 @@ pub(crate) fn eval_resolved_document(
 struct Evaluator {
     root: EvalObject,
     in_progress: Vec<Vec<String>>,
+    lookup_root: Option<EvalObject>,
+    lookup_in_progress: Option<Vec<Vec<String>>>,
     include_stack: Vec<std::path::PathBuf>,
 }
 
@@ -166,7 +170,7 @@ impl Evaluator {
                 Ok(())
             }
             value => {
-                let evaluated = self.eval_value(value, file)?;
+                let evaluated = self.eval_value(value, file, loader)?;
                 if current_path.is_empty() {
                     insert_local_value_owned(
                         &mut self.root,
@@ -188,23 +192,35 @@ impl Evaluator {
         }
     }
 
-    fn eval_value(&mut self, value: AstValue, file: Option<&std::path::Path>) -> Result<EvalValue> {
+    fn eval_value(
+        &mut self,
+        value: AstValue,
+        file: Option<&std::path::Path>,
+        loader: &mut dyn IncludeLoader,
+    ) -> Result<EvalValue> {
         match value {
             AstValue::Object { body, .. } => {
+                let lookup_root = self.lookup_root.as_ref().unwrap_or(&self.root).clone();
+                let lookup_in_progress = self
+                    .lookup_in_progress
+                    .as_ref()
+                    .unwrap_or(&self.in_progress)
+                    .clone();
                 let mut nested = Evaluator {
                     root: EvalObject::default(),
                     in_progress: vec![Vec::new()],
+                    lookup_root: Some(lookup_root),
+                    lookup_in_progress: Some(lookup_in_progress),
                     include_stack: self.include_stack.clone(),
                 };
-                // Anonymous object values cannot contain includes because there is no file context here.
-                nested.eval_contents(body, &[], file, &mut crate::loader::NoopLoader)?;
+                nested.eval_contents(body, &[], file, loader)?;
                 Ok(EvalValue::Object(nested.root))
             }
             AstValue::Array { items, .. } => {
                 let mut out = Vec::with_capacity(items.len());
                 for item in items {
                     match item {
-                        ArrayItem::Value(value) => out.push(self.eval_value(value, file)?),
+                        ArrayItem::Value(value) => out.push(self.eval_value(value, file, loader)?),
                         ArrayItem::Spread { path, loc, .. } => {
                             let target = self.lookup_completed_entry(path.as_slice(), &loc)?;
                             let EvalValue::Array(values) = &target.value else {
@@ -273,7 +289,11 @@ impl Evaluator {
     }
 
     fn lookup_completed_entry(&self, path: &[String], loc: &Location) -> Result<&Entry> {
-        if self.in_progress.iter().any(|p| p == path) {
+        let in_progress = self
+            .lookup_in_progress
+            .as_ref()
+            .unwrap_or(&self.in_progress);
+        if in_progress.iter().any(|p| p == path) {
             return Err(Error::new(
                 ErrorCode::MissingReference,
                 format!("path {:?} is not completed before use", path),
@@ -281,7 +301,8 @@ impl Evaluator {
             .at(loc.clone())
             .with_path(path));
         }
-        lookup_entry(&self.root, path).ok_or_else(|| {
+        let root = self.lookup_root.as_ref().unwrap_or(&self.root);
+        lookup_entry(root, path).ok_or_else(|| {
             Error::new(
                 ErrorCode::MissingReference,
                 format!("path {:?} is not defined before use", path),

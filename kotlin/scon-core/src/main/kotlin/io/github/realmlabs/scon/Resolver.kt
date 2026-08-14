@@ -48,6 +48,8 @@ private class Evaluator(
     private val includeStack: MutableList<Path>,
     private val includeSeen: MutableSet<Path>,
     private val documentCache: MutableMap<Path, ParsedDocument>,
+    private val lookupRoot: LinkedHashMap<String, EvalEntry>? = null,
+    private val lookupInProgress: List<List<String>>? = null,
 ) {
     private val root = linkedMapOf<String, EvalEntry>()
     private val inProgress = mutableListOf<List<String>>(emptyList())
@@ -74,8 +76,14 @@ private class Evaluator(
                     overlayBase(objectAt(path, member.span), cloneObject(spreadObject.values, Layer.Base, Kind.OrdinaryValue))
                 }
                 is AstInclude -> {
+                    localSeen = true
                     val included = loadInclude(sourcePath, member)
-                    evalObjectBody(included.root, path, included.sourcePath)
+                    included.sourcePath?.let(includeStack::add)
+                    try {
+                        evalObjectBody(included.root, path, included.sourcePath)
+                    } finally {
+                        if (included.sourcePath != null) includeStack.removeLast()
+                    }
                 }
                 is AstField -> {
                     localSeen = true
@@ -129,7 +137,14 @@ private class Evaluator(
                 EvalValue.ArrayValue(out)
             }
             is AstObjectValue -> {
-                val nested = Evaluator(options, includeStack, includeSeen, documentCache)
+                val nested = Evaluator(
+                    options,
+                    includeStack,
+                    includeSeen,
+                    documentCache,
+                    lookupRoot ?: root,
+                    lookupInProgress ?: inProgress,
+                )
                 nested.evalObjectBody(value.value, emptyList(), sourcePath)
                 EvalValue.ObjectValue(nested.root)
             }
@@ -162,10 +177,10 @@ private class Evaluator(
 
     private fun lookupCompleted(path: AstPath, span: SourceSpan): EvalEntry {
         val names = path.segments.map { it.value }
-        if (names in inProgress) {
+        if (names in (lookupInProgress ?: inProgress)) {
             throw sconError(SconErrorCode.MissingReference, "reference is not completed yet", span)
         }
-        var current = root
+        var current = lookupRoot ?: root
         var entry: EvalEntry? = null
         for ((index, name) in names.withIndex()) {
             entry = current[name] ?: throw sconError(SconErrorCode.MissingReference, "missing reference '$name'", span)
@@ -188,8 +203,16 @@ private class Evaluator(
                 current = child
                 continue
             }
-            val objectValue = existing.value as? EvalValue.ObjectValue
-                ?: throw sconError(SconErrorCode.PathConflict, "path conflicts with scalar value", span)
+            val objectValue = existing.value as? EvalValue.ObjectValue ?: run {
+                if (existing.layer != Layer.Base) {
+                    throw sconError(SconErrorCode.PathConflict, "path conflicts with scalar value", span)
+                }
+                val child = linkedMapOf<String, EvalEntry>()
+                existing.value = EvalValue.ObjectValue(child)
+                existing.layer = Layer.Local
+                existing.kind = Kind.StructuralObject
+                existing.value as EvalValue.ObjectValue
+            }
             if (index == path.lastIndex) {
                 if (existing.layer == Layer.Local && existing.kind != Kind.StructuralObject) {
                     throw sconError(SconErrorCode.PathConflict, "object field conflicts with ordinary value", span)
@@ -355,7 +378,7 @@ private fun overlayBase(target: LinkedHashMap<String, EvalEntry>, source: Linked
             val existingValue = existing.value
             val entryValue = entry.value
             if (existingValue is EvalValue.ObjectValue && entryValue is EvalValue.ObjectValue) {
-                mergeOverride(existingValue.values, entryValue.values)
+                overlayBase(existingValue.values, entryValue.values)
             } else {
                 target[key] = entry.deepCopy()
             }
@@ -383,9 +406,11 @@ private fun cloneObject(
 ): LinkedHashMap<String, EvalEntry> =
     linkedMapOf<String, EvalEntry>().also { out ->
         for ((key, entry) in source) {
-            val copied = entry.deepCopy()
-            copied.layer = layer
-            copied.kind = kind
+            val copiedValue = when (val value = entry.value) {
+                is EvalValue.ObjectValue -> EvalValue.ObjectValue(cloneObject(value.values, layer, kind))
+                else -> value.deepCopy()
+            }
+            val copied = EvalEntry(copiedValue, layer, kind)
             out[key] = copied
         }
     }

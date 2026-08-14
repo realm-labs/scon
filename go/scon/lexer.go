@@ -1,6 +1,7 @@
 package scon
 
 import (
+	"strconv"
 	"unicode"
 	"unicode/utf8"
 )
@@ -241,16 +242,24 @@ func (l *lexer) lexString() error {
 				l.index++
 			case 'u':
 				l.index++
+				unicodeStart := l.index
 				for range 4 {
 					if !isHex(l.peek(0)) {
 						return sconError(InvalidEscape, "invalid unicode escape", Span{l.index, min(l.index+1, len(l.source))})
 					}
 					l.index++
 				}
+				code, _ := strconv.ParseUint(l.source[unicodeStart:l.index], 16, 16)
+				if code >= 0xD800 && code <= 0xDFFF {
+					return sconError(InvalidEscape, "unicode surrogate escapes are invalid", Span{unicodeStart, l.index})
+				}
 			default:
 				return sconError(InvalidEscape, "invalid string escape", Span{l.index - 1, l.index})
 			}
 		default:
+			if l.source[l.index] < 0x20 {
+				return sconError(InvalidCharacter, "control character in string", Span{l.index, l.index + 1})
+			}
 			l.index++
 		}
 	}

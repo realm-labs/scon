@@ -15,6 +15,8 @@ internal sealed class Resolver
     private readonly LoadOptions _options;
     private readonly EvalObj _root = new();
     private readonly List<List<string>> _inProgress = [[]];
+    private EvalObj? _lookupRoot;
+    private List<List<string>>? _lookupInProgress;
     internal readonly List<string> Stack = [];
     internal readonly HashSet<string> Seen = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Document> _cache = new(StringComparer.Ordinal);
@@ -34,7 +36,7 @@ internal sealed class Resolver
                     OverlayBase(ObjectAt(path, spread.Span), source);
                     break;
                 case AstInclude include:
-                    var included = LoadInclude(file, include); EvaluateObject(included.Root, path, included.File); break;
+                    localSeen = true; var included = LoadInclude(file, include); if (included.File is not null) Stack.Add(included.File); try { EvaluateObject(included.Root, path, included.File); } finally { if (included.File is not null) Stack.RemoveAt(Stack.Count - 1); } break;
                 case AstField field:
                     localSeen = true; EvalField(field, path, file); break;
             }
@@ -58,7 +60,7 @@ internal sealed class Resolver
         _ => throw new SconException(ErrorCode.UnexpectedToken, "unknown value"),
     };
     private static SconValue ParseNumber(AstNumber n) { try { return new SconNumberValue(SconNumber.Parse(n.Raw)); } catch (SconException ex) { throw new SconException(ex.Code, ex.Message, n.Span); } }
-    private EvalObj EvalNested(AstObjectValue value, string? file) { var nested = new Resolver(_options); nested.Stack.AddRange(Stack); foreach (var s in Seen) nested.Seen.Add(s); foreach (var kv in _cache) nested._cache[kv.Key] = kv.Value; nested.EvaluateObject(value.Object, [], file); return nested._root; }
+    private EvalObj EvalNested(AstObjectValue value, string? file) { var nested = new Resolver(_options); nested.Stack.AddRange(Stack); foreach (var s in Seen) nested.Seen.Add(s); foreach (var kv in _cache) nested._cache[kv.Key] = kv.Value; nested._lookupRoot = _lookupRoot ?? _root; nested._lookupInProgress = _lookupInProgress ?? _inProgress; nested.EvaluateObject(value.Object, [], file); return nested._root; }
     private SconArray EvalArray(AstArray array, string? file)
     {
         var outArray = new SconArray();
@@ -91,8 +93,8 @@ internal sealed class Resolver
     private EvalEntry Lookup(AstPath path, Span span)
     {
         var names = path.Segments.Select(s => s.Value).ToList();
-        if (_inProgress.Any(active => active.SequenceEqual(names))) throw new SconException(ErrorCode.MissingReference, "reference is not completed yet", span);
-        var obj = _root; EvalEntry? entry = null;
+        if ((_lookupInProgress ?? _inProgress).Any(active => active.SequenceEqual(names))) throw new SconException(ErrorCode.MissingReference, "reference is not completed yet", span);
+        var obj = _lookupRoot ?? _root; EvalEntry? entry = null;
         for (var i = 0; i < names.Count; i++) { entry = obj.Entries.Get(names[i]); if (entry is null) throw new SconException(ErrorCode.MissingReference, $"missing reference '{names[i]}'", span); if (i < names.Count - 1) { if (entry.Value is not EvalObj next) throw new SconException(ErrorCode.TypeMismatch, "reference path crosses non-object value", span); obj = next; } }
         return entry!;
     }
@@ -103,7 +105,10 @@ internal sealed class Resolver
         {
             var entry = obj.Entries.Get(path[i]);
             if (entry is null) { var child = new EvalObj(); obj.Entries.Set(path[i], new(child, "local", "structural")); obj = child; continue; }
-            if (entry.Value is not EvalObj next) throw new SconException(ErrorCode.PathConflict, "path conflicts with scalar value", span);
+            EvalObj next;
+            if (entry.Value is EvalObj existingObject) next = existingObject;
+            else if (entry.Layer == "base") { next = new EvalObj(); entry.Value = next; entry.Layer = "local"; entry.Kind = "structural"; }
+            else throw new SconException(ErrorCode.PathConflict, "path conflicts with scalar value", span);
             if (i == path.Count - 1 && entry.Layer == "local" && entry.Kind != "structural") throw new SconException(ErrorCode.PathConflict, "object field conflicts with ordinary value", span);
             entry.Layer = "local"; entry.Kind = "structural"; obj = next;
         }
@@ -145,7 +150,7 @@ internal sealed class Resolver
         {
             throw new SconException(ErrorCode.InvalidIncludePath, "invalid include path", include.Span);
         }
-        if (!candidate.StartsWith(rootPath, StringComparison.Ordinal)) throw new SconException(ErrorCode.IncludePathDenied, "include path escapes include root", include.Span);
+        if (!WithinRoot(candidate, rootPath)) throw new SconException(ErrorCode.IncludePathDenied, "include path escapes include root", include.Span);
         if (Stack.Contains(candidate)) throw new SconException(ErrorCode.IncludeCycle, $"include cycle: {candidate}", include.Span);
         if (Stack.Count >= _options.MaxIncludeDepth) throw new SconException(ErrorCode.ResourceLimitExceeded, "maximum include depth exceeded", include.Span);
         Seen.Add(candidate); if (Seen.Count > _options.MaxIncludeFiles) throw new SconException(ErrorCode.ResourceLimitExceeded, "maximum include file count exceeded", include.Span);
@@ -160,12 +165,15 @@ internal sealed class Resolver
     }
     private static bool InvalidIncludePath(string path) => HasPathControlChar(path) || path.Contains("://", StringComparison.Ordinal) || path.StartsWith("classpath:", StringComparison.Ordinal) || path.Contains('*') || path.StartsWith('~') || path.StartsWith('$') || Path.IsPathRooted(path) || Regex.IsMatch(path, "^[A-Za-z]:[\\\\/]");
     private static bool HasPathControlChar(string path) => path.Any(ch => ch < 0x20);
+    private static bool WithinRoot(string path, string root) { var relative = Path.GetRelativePath(root, path); return !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal); }
     private static SconObject PublicObject(EvalObj obj) { var outObj = new SconObject(); foreach (var (key, entry) in obj.Entries) outObj.Set(key, PublicMaybe(entry.Value)); return outObj; }
     private static SconValue PublicMaybe(object value) => value is EvalObj obj ? PublicObject(obj) : (SconValue)value;
     private static object CloneAny(object value) { if (value is not EvalObj obj) return CloneValue((SconValue)value); var outObj = new EvalObj(); foreach (var (key, entry) in obj.Entries) outObj.Entries.Set(key, new(CloneAny(entry.Value), entry.Layer, entry.Kind)); return outObj; }
     private static SconValue CloneValue(SconValue value) => value switch { SconArray a => new SconArray(a.Select(CloneValue)), SconObject o => CloneObject(o), _ => value };
     private static SconObject CloneObject(SconObject obj) { var outObj = new SconObject(); foreach (var (key, value) in obj) outObj.Set(key, CloneValue(value)); return outObj; }
-    private static void OverlayBase(EvalObj target, EvalObj source) { foreach (var (key, entry) in source.Entries) { var existing = target.Entries.Get(key); if (existing is null) target.Entries.Set(key, new(CloneAny(entry.Value), "base", "ordinary")); else if (existing.Layer == "base") OverlayLocal(existing, CloneAny(entry.Value), entry.Kind); } }
+    private static void OverlayBase(EvalObj target, EvalObj source) { foreach (var (key, entry) in source.Entries) { var existing = target.Entries.Get(key); if (existing is null) target.Entries.Set(key, CloneEntryAsBase(entry)); else if (existing.Layer == "base") { if (existing.Value is EvalObj a && entry.Value is EvalObj b) OverlayBase(a, b); else { var incoming = CloneEntryAsBase(entry); existing.Value = incoming.Value; existing.Layer = "base"; existing.Kind = "ordinary"; } } } }
+    private static EvalEntry CloneEntryAsBase(EvalEntry entry) => new(CloneAsBase(entry.Value), "base", "ordinary");
+    private static object CloneAsBase(object value) { if (value is not EvalObj obj) return CloneAny(value); var outObj = new EvalObj(); foreach (var (key, entry) in obj.Entries) outObj.Entries.Set(key, CloneEntryAsBase(entry)); return outObj; }
     private static void OverlayLocal(EvalEntry existing, object value, string kind) { if (existing.Value is EvalObj a && value is EvalObj b) { MergeOverride(a, b); existing.Layer = "local"; existing.Kind = kind; } else { existing.Value = value; existing.Layer = "local"; existing.Kind = kind; } }
     private static void MergeOverride(EvalObj target, EvalObj source) { foreach (var (key, entry) in source.Entries) { var existing = target.Entries.Get(key); if (existing?.Value is EvalObj a && entry.Value is EvalObj b) MergeOverride(a, b); else target.Entries.Set(key, new(CloneAny(entry.Value), entry.Layer, entry.Kind)); } }
 }

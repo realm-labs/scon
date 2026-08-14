@@ -91,6 +91,8 @@ def _lex_string(source: str, index: int) -> int:
             return index
         if ch in "\n\r":
             fail("UnterminatedString", "raw multiline strings are invalid", index - 1, index)
+        if ord(ch) < 0x20:
+            fail("InvalidCharacter", "control character in string", index - 1, index)
         if ch == "\\":
             if index >= len(source):
                 fail("UnterminatedString", "unterminated string escape", index, index)
@@ -99,10 +101,14 @@ def _lex_string(source: str, index: int) -> int:
             if escaped in '"\\/bfnrt$':
                 continue
             if escaped == "u":
+                unicode_start = index
                 for _ in range(4):
                     if index >= len(source) or source[index] not in "0123456789abcdefABCDEF":
                         fail("InvalidEscape", "invalid unicode escape", index, min(index + 1, len(source)))
                     index += 1
+                code = int(source[unicode_start:index], 16)
+                if 0xD800 <= code <= 0xDFFF:
+                    fail("InvalidEscape", "unicode surrogate escapes are invalid", unicode_start, index)
                 continue
             fail("InvalidEscape", "invalid string escape", index - 2, index - 1)
     fail("UnterminatedString", "unterminated string", start, len(source))

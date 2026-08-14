@@ -84,6 +84,7 @@ final class Lexer {
             if (ch == '\n' || ch == '\r') {
                 fail(ErrorCode.UnterminatedString, "raw multiline strings are invalid", index - 1, index);
             }
+            if (ch < 0x20) fail(ErrorCode.InvalidCharacter, "control character in string", index - 1, index);
             if (ch == '\\') {
                 if (index >= source.length()) {
                     fail(ErrorCode.UnterminatedString, "unterminated string escape", index, index);
@@ -91,10 +92,15 @@ final class Lexer {
                 char escaped = source.charAt(index++);
                 if ("\"\\/bfnrt$".indexOf(escaped) >= 0) continue;
                 if (escaped == 'u') {
+                    int unicodeStart = index;
                     for (int i = 0; i < 4; i++, index++) {
                         if (index >= source.length() || !isHex(source.charAt(index))) {
                             fail(ErrorCode.InvalidEscape, "invalid unicode escape", index, Math.min(index + 1, source.length()));
                         }
+                    }
+                    int code = Integer.parseInt(source.substring(unicodeStart, index), 16);
+                    if (code >= 0xD800 && code <= 0xDFFF) {
+                        fail(ErrorCode.InvalidEscape, "unicode surrogate escapes are invalid", unicodeStart, index);
                     }
                     continue;
                 }

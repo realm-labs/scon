@@ -1,0 +1,6 @@
+items = [
+  {
+    local = 1
+    copy = ${local}
+  },
+]

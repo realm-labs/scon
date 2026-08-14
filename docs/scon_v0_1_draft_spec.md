@@ -154,6 +154,23 @@ An unquoted key segment must match:
 [A-Za-z_][A-Za-z0-9_-]*
 ```
 
+The following words are reserved and must not be used as unquoted key or path
+segments:
+
+```text
+include
+true
+false
+null
+```
+
+They remain available as quoted segments:
+
+```scon
+"include" = "literal key"
+flags."true" = 1
+```
+
 Valid:
 
 ```scon
@@ -380,6 +397,12 @@ Resolved string:
 literal ${name}
 ```
 
+As in JSON, unescaped code points U+0000 through U+001F are invalid inside a
+string. A `\uXXXX` escape must directly represent a Unicode scalar value in the
+basic multilingual plane. Surrogate code units U+D800 through U+DFFF are not
+scalar values and are invalid in `\uXXXX` escapes. Non-BMP scalar values may be
+written directly as UTF-8 characters.
+
 Multiline string syntax is not supported. Use `\n` explicitly.
 
 Number syntax is JSON-like:
@@ -400,7 +423,17 @@ hex = 0xFF
 leading = 0123
 ```
 
-The core specification defines number syntax, not a required in-memory numeric type.
+The resolved number model has three representations:
+
+```text
+i64  negative integers in [-2^63, -1]
+u64  non-negative integers in [0, 2^64 - 1]
+f64  finite IEEE-754 binary64 values for literals containing '.', 'e', or 'E'
+```
+
+An integer outside the corresponding range is invalid. A floating-point literal
+that parses to NaN or infinity is invalid. Binary64 parsing uses round-to-nearest,
+ties-to-even. Finite underflow, including underflow to signed zero, is allowed.
 
 ---
 
@@ -428,6 +461,25 @@ copy = ${base}
 `copy` resolves to an object.
 
 Substitution paths are absolute paths from the root object. Relative substitution paths are not supported.
+
+An anonymous object value, such as an object inside an array, is an independent
+write target but does not establish a new lookup root. Substitutions, string
+interpolations, object spreads, and array spreads inside it read from the current
+resolved state of the document root. An include inside an anonymous object writes
+its fields into that anonymous object and uses the same document-root lookup state.
+Fields already written only inside the anonymous object are therefore not visible
+through an absolute substitution path unless that path also exists at the document
+root.
+
+```scon
+base = { port = 8080 }
+items = [
+  {
+    ... ${base}
+    label = "port=${base.port}"
+  },
+]
+```
 
 Invalid:
 
@@ -662,6 +714,19 @@ object
 array
 null
 ```
+
+Interpolation converts values to text as follows:
+
+```text
+string   the string value unchanged
+boolean  "true" or "false"
+i64/u64  base-10 integer text with no leading zeroes
+f64      the shortest round-trippable decimal text; if it contains neither a
+         decimal point nor an exponent, append ".0"
+```
+
+The `f64` rule preserves the distinction between an integer literal and a
+floating-point literal. For example, interpolating `1e3` produces `"1000.0"`.
 
 Invalid:
 
@@ -1291,13 +1356,20 @@ document        = ws, object_body?, ws, EOF ;
 
 object          = "{", ws, object_body?, ws, "}" ;
 
-object_body     = object_spread_section?, local_member_section? ;
+object_body     = object_spread_section,
+                  [ member_sep, local_member_section ], member_sep?
+                | local_member_section, member_sep? ;
 
 object_spread_section
-                = object_spread, (member_sep, object_spread)*, member_sep? ;
+                = object_spread, (member_sep, object_spread)* ;
 
 local_member_section
-                = local_member, (member_sep, local_member)*, member_sep? ;
+                = local_member, (member_sep, local_member)* ;
+
+member_sep      = ws_with_newline
+                | ws, ",", ws ;
+
+ws_with_newline = { " " | "\t" | comment }, newline, ws ;
 
 local_member    = include_directive
                 | field ;
@@ -1323,9 +1395,9 @@ array_items     = array_item, (ws, ",", ws, array_item)*, (ws, ",")? ;
 array_item      = array_spread
                 | value ;
 
-object_spread   = "...", hws?, substitution ;
+object_spread   = "...", hws, substitution ;
 
-array_spread    = "...", hws?, substitution ;
+array_spread    = "...", hws, substitution ;
 
 substitution    = "${", path, "}" ;
 
@@ -1334,7 +1406,8 @@ path            = path_segment, (".", path_segment)* ;
 path_segment    = identifier
                 | quoted_key ;
 
-identifier      = ALPHA_OR_UNDERSCORE, { ALPHA_OR_DIGIT_OR_UNDERSCORE_OR_HYPHEN } ;
+identifier      = ALPHA_OR_UNDERSCORE, { ALPHA_OR_DIGIT_OR_UNDERSCORE_OR_HYPHEN }
+                - ("include" | "true" | "false" | "null") ;
 
 quoted_key      = string_no_interpolation ;
 
@@ -1344,10 +1417,15 @@ null            = "null" ;
 
 number          = [ "-" ], int, [ frac ], [ exp ] ;
 
+int             = "0" | NONZERO_DIGIT, { DIGIT } ;
+frac            = ".", DIGIT, { DIGIT } ;
+exp             = ( "e" | "E" ), [ "+" | "-" ], DIGIT, { DIGIT } ;
+
 hws             = { " " | "\t" } ;
 hws1            = ( " " | "\t" ), hws ;
 ws              = { hws | newline | comment } ;
 newline         = "\n" ;
+comment         = ( "#" | "//" ), { any character except "\n" } ;
 ```
 
 An implementation must reject an `object_spread` that appears after any `local_member` in the same object body.

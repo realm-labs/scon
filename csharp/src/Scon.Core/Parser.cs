@@ -19,14 +19,14 @@ internal sealed class Parser
     private List<AstMember> ParseMembers(string end)
     {
         var members = new List<AstMember>(); SkipTrivia();
-        while (!Check(end) && !Check("eof")) { members.Add(ParseMember()); SkipTrivia(); if (Match(",")) { SkipTrivia(); if (Check(",")) throw new SconException(ErrorCode.UnexpectedToken, "consecutive commas are invalid", Peek().Span); } }
+        while (!Check(end) && !Check("eof")) { members.Add(ParseMember()); var sawNewline = SkipTrivia(); if (Match(",")) { SkipTrivia(); if (Check(",")) throw new SconException(ErrorCode.UnexpectedToken, "consecutive commas are invalid", Peek().Span); } else if (!Check(end) && !Check("eof") && !sawNewline) throw new SconException(ErrorCode.UnexpectedToken, "object members must be separated by newline or comma", Peek().Span); }
         return members;
     }
     private AstMember ParseMember()
     {
         SkipTrivia();
         if (Match("include")) { var include = Previous(); SkipInlineTrivia(); var path = ParseString(); if (path.Parts.Any(p => p is StringInterpolation)) throw new SconException(ErrorCode.UnexpectedToken, "include path must be a literal string", path.Span); return new AstInclude(path, new(include.Span.Start, path.Span.End)); }
-        if (Match("...")) { var spread = Previous(); var sub = ParseSubstitution(); return new AstObjectSpread(sub, new(spread.Span.Start, sub.Span.End)); }
+        if (Match("...")) { var spread = Previous(); SkipInlineTrivia(); var sub = ParseSubstitution(); return new AstObjectSpread(sub, new(spread.Span.Start, sub.Span.End)); }
         var pathNode = ParsePath(); SkipInlineTrivia();
         AstValue value;
         if (Match("=")) { SkipInlineTrivia(); if (Check("newline")) throw new SconException(ErrorCode.UnexpectedToken, "field value cannot start on the next line", Peek().Span); value = ParseValue(); }
@@ -53,7 +53,7 @@ internal sealed class Parser
         while (!Check("]") && !Check("eof"))
         {
             var start = Peek().Span.Start;
-            if (Match("...")) { var sub = ParseSubstitution(); items.Add(new AstArraySpread(sub, new(start, sub.Span.End))); }
+            if (Match("...")) { SkipInlineTrivia(); var sub = ParseSubstitution(); items.Add(new AstArraySpread(sub, new(start, sub.Span.End))); }
             else { var value = ParseValue(); items.Add(new AstArrayValue(value, value.Span)); }
             SkipTrivia(); if (!Match(",")) break; SkipTrivia(); if (Check(",")) throw new SconException(ErrorCode.UnexpectedToken, "consecutive commas are invalid", Peek().Span);
         }
@@ -99,7 +99,7 @@ internal sealed class Parser
         var adjusted = Lexer.Lex(text).Select(t => new Token(t.Kind, t.Text, new(t.Span.Start + baseOffset, t.Span.End + baseOffset))).ToList();
         var parser = new Parser(adjusted); var path = parser.ParsePath(); parser.Expect("eof", "expected end of interpolation"); return path;
     }
-    private void SkipTrivia() { while (Match("ws") || Match("newline") || Match("comment")) {} }
+    private bool SkipTrivia() { var sawNewline = false; while (Check("ws") || Check("newline") || Check("comment")) { if (Match("newline")) sawNewline = true; else _index++; } return sawNewline; }
     private void SkipInlineTrivia() { while (Match("ws") || Match("comment")) {} }
     private bool Match(string kind) { if (!Check(kind)) return false; _index++; return true; }
     private bool Check(string kind) => Peek().Kind == kind;

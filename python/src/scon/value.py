@@ -59,7 +59,7 @@ class SconNumber:
 
     def to_text(self) -> str:
         if self.kind == "f64":
-            return format(float(self.value), ".15g")
+            return repr(float(self.value))
         return str(int(self.value))
 
 

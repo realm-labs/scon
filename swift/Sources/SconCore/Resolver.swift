@@ -34,6 +34,8 @@ final class Resolver {
     private var options: LoadOptions
     private var root = EvalObject()
     private var inProgress: [[String]] = [[]]
+    private var lookupRoot: EvalObject?
+    private var lookupInProgress: [[String]]?
     var stack: [String] = []
     var seen: Set<String> = []
     private var cache: [String: Document] = [:]
@@ -64,8 +66,13 @@ final class Resolver {
                 }
                 overlayBase(try objectAt(path, spread.span), source)
             case .include(let include):
+                localSeen = true
                 let included = try loadInclude(file, include)
-                try evalObject(included.root, path, included.file)
+                if let includedFile = included.file { stack.append(includedFile) }
+                do {
+                    defer { if included.file != nil { stack.removeLast() } }
+                    try evalObject(included.root, path, included.file)
+                }
             case .field(let field):
                 localSeen = true
                 try evalField(field, path, file)
@@ -108,6 +115,8 @@ final class Resolver {
             nested.stack = stack
             nested.seen = seen
             nested.cache = cache
+            nested.lookupRoot = lookupRoot ?? root
+            nested.lookupInProgress = lookupInProgress ?? inProgress
             try nested.evalObject(object, [], file)
             return nested.root
         }
@@ -160,11 +169,11 @@ final class Resolver {
 
     private func lookup(_ path: AstPath, _ span: Span) throws -> EvalEntry {
         let names = path.segments.map(\.value)
-        if inProgress.contains(where: { $0 == names }) {
+        if (lookupInProgress ?? inProgress).contains(where: { $0 == names }) {
             throw SconError(.MissingReference, "reference is not completed yet", span: span)
         }
 
-        var object = root
+        var object = lookupRoot ?? root
         var entry: EvalEntry?
         for (index, name) in names.enumerated() {
             entry = object.get(name)
@@ -190,9 +199,10 @@ final class Resolver {
                 object = child
                 continue
             }
-            guard let next = entry.value as? EvalObject else {
-                throw SconError(.PathConflict, "path conflicts with scalar value", span: span)
-            }
+            let next: EvalObject
+            if let existingObject = entry.value as? EvalObject { next = existingObject }
+            else if entry.layer == "base" { next = EvalObject(); entry.value = next; entry.layer = "local"; entry.kind = "structural" }
+            else { throw SconError(.PathConflict, "path conflicts with scalar value", span: span) }
             if index == path.count - 1 && entry.layer == "local" && entry.kind != "structural" {
                 throw SconError(.PathConflict, "object field conflicts with ordinary value", span: span)
             }
@@ -249,10 +259,13 @@ final class Resolver {
             throw SconError(.InvalidIncludePath, "invalid include path", span: include.span)
         }
 
-        let rootPath = URL(fileURLWithPath: options.includeRoot ?? (file.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path } ?? ".")).standardizedFileURL.path
-        let base = file.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path } ?? rootPath
-        let candidate = URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: base)).standardizedFileURL.path
-        if !candidate.hasPrefix(rootPath) {
+        let rootURL = URL(fileURLWithPath: options.includeRoot ?? (file.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path } ?? "."))
+            .standardizedFileURL.resolvingSymlinksInPath()
+        let base = file.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path } ?? rootURL.path
+        let candidateURL = URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: base))
+            .standardizedFileURL.resolvingSymlinksInPath()
+        let candidate = candidateURL.path
+        if !candidateURL.pathComponents.starts(with: rootURL.pathComponents) {
             throw SconError(.IncludePathDenied, "include path escapes include root", span: include.span)
         }
         if stack.contains(candidate) {
@@ -290,7 +303,8 @@ final class Resolver {
     }
 
     private func invalidIncludePath(_ path: String) -> Bool {
-        path.contains("://")
+        path.unicodeScalars.contains { $0.value < 0x20 }
+            || path.contains("://")
             || path.hasPrefix("classpath:")
             || path.contains("*")
             || path.hasPrefix("~")
@@ -342,12 +356,22 @@ final class Resolver {
         for (key, entry) in source.entries {
             if let existing = target.get(key) {
                 if existing.layer == "base" {
-                    overlayLocal(existing, cloneAny(entry.value), entry.kind)
+                    if let targetObject = existing.value as? EvalObject, let sourceObject = entry.value as? EvalObject { overlayBase(targetObject, sourceObject) }
+                    else { let incoming = cloneEntryAsBase(entry); existing.value = incoming.value; existing.layer = "base"; existing.kind = "ordinary" }
                 }
             } else {
-                target.set(key, EvalEntry(cloneAny(entry.value), "base", "ordinary"))
+                target.set(key, cloneEntryAsBase(entry))
             }
         }
+    }
+
+    private func cloneEntryAsBase(_ entry: EvalEntry) -> EvalEntry { EvalEntry(cloneAsBase(entry.value), "base", "ordinary") }
+
+    private func cloneAsBase(_ value: Any) -> Any {
+        guard let object = value as? EvalObject else { return cloneAny(value) }
+        let out = EvalObject()
+        for (key, entry) in object.entries { out.set(key, cloneEntryAsBase(entry)) }
+        return out
     }
 
     private func overlayLocal(_ existing: EvalEntry, _ value: Any, _ kind: String) {

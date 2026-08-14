@@ -42,6 +42,14 @@ class Parser {
     return { segments, span: { start: first.span.start, end: segments.at(-1)!.span.end } };
   }
 
+  parseCompletePath(): AstPath {
+    this.skipTrivia();
+    const path = this.parsePath();
+    this.skipTrivia();
+    this.expect("eof", "expected end of interpolation");
+    return path;
+  }
+
   private parseObject(opening: Token): AstObject {
     const members = this.parseMembers("}");
     const closing = this.expect("}", "expected '}'");
@@ -58,10 +66,12 @@ class Parser {
     this.skipTrivia();
     while (!this.check(end) && !this.check("eof")) {
       members.push(this.parseMember());
-      this.skipTrivia();
+      const sawNewline = this.skipTrivia();
       if (this.match(",")) {
         this.skipTrivia();
         if (this.check(",")) throw new SconError("UnexpectedToken", "consecutive commas are invalid", this.peek().span);
+      } else if (!this.check(end) && !this.check("eof") && !sawNewline) {
+        throw new SconError("UnexpectedToken", "object members must be separated by newline or comma", this.peek().span);
       }
     }
     return members;
@@ -80,6 +90,7 @@ class Parser {
     }
     if (this.match("...")) {
       const spread = this.previous();
+      this.skipInlineTrivia();
       const sub = this.parseSubstitution();
       return { type: "objectSpread", sub, span: { start: spread.span.start, end: sub.span.end } };
     }
@@ -124,6 +135,7 @@ class Parser {
     while (!this.check("]") && !this.check("eof")) {
       const start = this.peek().span.start;
       if (this.match("...")) {
+        this.skipInlineTrivia();
         const sub = this.parseSubstitution();
         items.push({ type: "spread", sub, span: { start, end: sub.span.end } });
       } else {
@@ -164,8 +176,13 @@ class Parser {
     return { type: "string", value, raw: token.text, parts, span: token.span };
   }
 
-  private skipTrivia(): void {
-    while (this.match("ws") || this.match("newline") || this.match("comment")) {}
+  private skipTrivia(): boolean {
+    let sawNewline = false;
+    while (this.check("ws") || this.check("newline") || this.check("comment")) {
+      if (this.match("newline")) sawNewline = true;
+      else this.index++;
+    }
+    return sawNewline;
   }
 
   private skipInlineTrivia(): void {
@@ -262,10 +279,10 @@ function parseInterpolationPath(text: string, base: number): AstPath {
   if (text.startsWith(".") || text.startsWith("?") || text.includes(":-")) {
     fail("UnexpectedToken", "invalid substitution path", base, Math.max(base + 1, base + text.length));
   }
-  const path = new Parser(lex(text)).parsePath();
-  path.span = { start: path.span.start + base, end: path.span.end + base };
-  for (const segment of path.segments) {
+  const completePath = new Parser(lex(text)).parseCompletePath();
+  completePath.span = { start: completePath.span.start + base, end: completePath.span.end + base };
+  for (const segment of completePath.segments) {
     segment.span = { start: segment.span.start + base, end: segment.span.end + base };
   }
-  return path;
+  return completePath;
 }

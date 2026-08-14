@@ -1,0 +1,6 @@
+base = { value = 1 }
+
+target {
+  include "./empty.scon"
+  ...${base}
+}

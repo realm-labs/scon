@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, normalize, resolve } from "node:path";
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 
 import type { AstArray, AstField, AstInclude, AstObject, AstPath, AstString, AstValue, Document } from "./ast.js";
 import { SconError, type Span } from "./error.js";
@@ -41,6 +41,8 @@ class Resolver {
   private cache = new Map<string, Document>();
   private root = new EvalObject();
   private inProgress: string[][] = [[]];
+  private lookupRoot?: EvalObject;
+  private lookupInProgress?: string[][];
 
   constructor(private readonly options: ResolveOptions) {}
 
@@ -61,8 +63,14 @@ class Resolver {
         if (!(target instanceof EvalObject)) throw new SconError("TypeMismatch", "object spread target is not an object", member.span);
         overlayBase(this.objectAt(path, member.span), target);
       } else if (member.type === "include") {
+        localSeen = true;
         const included = this.loadInclude(file, member);
-        this.evalObject(included.root, path, included.file);
+        if (included.file) this.stack.push(included.file);
+        try {
+          this.evalObject(included.root, path, included.file);
+        } finally {
+          if (included.file) this.stack.pop();
+        }
       } else {
         localSeen = true;
         this.evalField(member, path, file);
@@ -101,6 +109,8 @@ class Resolver {
         nested.stack = this.stack;
         nested.seen = this.seen;
         nested.cache = this.cache;
+        nested.lookupRoot = this.lookupRoot ?? this.root;
+        nested.lookupInProgress = this.lookupInProgress ?? this.inProgress;
         nested.evalObject(value.object, [], file);
         return nested.root;
       }
@@ -143,10 +153,11 @@ class Resolver {
 
   private lookup(path: AstPath, span: Span): EvalEntry {
     const names = path.segments.map((segment) => segment.value);
-    if (this.inProgress.some((active) => samePath(active, names))) {
+    const inProgress = this.lookupInProgress ?? this.inProgress;
+    if (inProgress.some((active) => samePath(active, names))) {
       throw new SconError("MissingReference", "reference is not completed yet", span);
     }
-    let object = this.root;
+    let object = this.lookupRoot ?? this.root;
     let entry: EvalEntry | undefined;
     for (let index = 0; index < names.length; index++) {
       entry = object.entries.get(names[index]!);
@@ -171,7 +182,10 @@ class Resolver {
         object = child;
         continue;
       }
-      if (!(entry.value instanceof EvalObject)) throw new SconError("PathConflict", "path conflicts with scalar value", span);
+      if (!(entry.value instanceof EvalObject)) {
+        if (entry.layer !== "base") throw new SconError("PathConflict", "path conflicts with scalar value", span);
+        entry.value = new EvalObject();
+      }
       if (index === path.length - 1 && entry.layer === "local" && entry.kind !== "structural") {
         throw new SconError("PathConflict", "object field conflicts with ordinary value", span);
       }
@@ -222,7 +236,6 @@ class Resolver {
   private loadInclude(file: string | undefined, include: AstInclude): Document {
     const path = include.path.value;
     if (invalidIncludePath(path)) throw new SconError("InvalidIncludePath", "invalid include path", include.span);
-    if (escapesIncludeRoot(path)) throw new SconError("IncludePathDenied", "include path escapes include root", include.span);
     const root = resolve(this.options.includeRoot ?? (file ? dirname(file) : "."));
     const base = file ? dirname(file) : root;
     const candidate = normalize(resolve(join(base, path)));
@@ -302,11 +315,29 @@ function overlayBase(target: EvalObject, source: EvalObject): void {
   for (const [key, entry] of source.entries) {
     const existing = target.entries.get(key);
     if (!existing) {
-      target.set(key, { value: cloneValue(entry.value), layer: "base", kind: "ordinary" });
+      target.set(key, cloneEntryAsBase(entry));
     } else if (existing.layer === "base") {
-      overlayLocal(existing, cloneValue(entry.value), entry.kind);
+      if (existing.value instanceof EvalObject && entry.value instanceof EvalObject) {
+        overlayBase(existing.value, entry.value);
+      } else {
+        const incoming = cloneEntryAsBase(entry);
+        existing.value = incoming.value;
+        existing.layer = "base";
+        existing.kind = "ordinary";
+      }
     }
   }
+}
+
+function cloneEntryAsBase(entry: EvalEntry): EvalEntry {
+  return { value: cloneValueAsBase(entry.value), layer: "base", kind: "ordinary" };
+}
+
+function cloneValueAsBase(value: SconValue | EvalObject): SconValue | EvalObject {
+  if (!(value instanceof EvalObject)) return cloneSconValue(value);
+  const out = new EvalObject();
+  for (const [key, entry] of value.entries) out.set(key, cloneEntryAsBase(entry));
+  return out;
 }
 
 function overlayLocal(existing: EvalEntry, value: SconValue | EvalObject, kind: Kind): void {
@@ -354,15 +385,11 @@ function hasPathControlChar(path: string): boolean {
   return false;
 }
 
-function escapesIncludeRoot(path: string): boolean {
-  return path.split(/[\\/]+/).some((segment) => segment === "..");
-}
-
 function withinRoot(path: string, root: string): boolean {
   const normalizedPath = normalize(path);
   const normalizedRoot = normalize(root);
-  const relative = normalizedPath.slice(normalizedRoot.length);
-  return normalizedPath === normalizedRoot || (!!relative && !relative.startsWith(".."));
+  const child = relative(normalizedRoot, normalizedPath);
+  return child === "" || (child !== ".." && !child.startsWith(`..${sep}`) && !isAbsolute(child));
 }
 
 function limit(value: number | undefined, fallback: number): number {

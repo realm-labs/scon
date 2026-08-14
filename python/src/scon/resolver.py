@@ -85,6 +85,8 @@ class Resolver:
         self.cache = {}
         self.root = EvalObject()
         self.in_progress: list[list[str]] = [[]]
+        self.lookup_root: EvalObject | None = None
+        self.lookup_in_progress: list[list[str]] | None = None
 
     def eval(self, document) -> SconValue:
         self._eval_object(document.root, [], document.file)
@@ -103,8 +105,15 @@ class Resolver:
                     raise SconError("TypeMismatch", "object spread target is not an object", member.span)
                 _overlay_base(self._object_at(path, member.span), target)
             elif isinstance(member, AstInclude):
+                local_seen = True
                 included = self._load_include(file, member)
-                self._eval_object(included.root, path, included.file)
+                if included.file is not None:
+                    self.stack.append(Path(included.file))
+                try:
+                    self._eval_object(included.root, path, included.file)
+                finally:
+                    if included.file is not None:
+                        self.stack.pop()
             else:
                 local_seen = True
                 self._eval_field(member, path, file)
@@ -156,6 +165,8 @@ class Resolver:
             nested.stack = self.stack
             nested.seen = self.seen
             nested.cache = self.cache
+            nested.lookup_root = self.lookup_root or self.root
+            nested.lookup_in_progress = self.lookup_in_progress or self.in_progress
             nested._eval_object(value.object, [], file)
             return nested.root
         raise SconError("UnexpectedToken", "unknown value")
@@ -181,9 +192,10 @@ class Resolver:
 
     def _lookup(self, path, span: Span) -> EvalEntry:
         names = [segment.value for segment in path.segments]
-        if any(active == names for active in self.in_progress):
+        in_progress = self.lookup_in_progress or self.in_progress
+        if any(active == names for active in in_progress):
             raise SconError("MissingReference", "reference is not completed yet", span)
-        obj = self.root
+        obj = self.lookup_root or self.root
         entry = None
         for index, name in enumerate(names):
             entry = obj.entries.get(name)
@@ -206,7 +218,9 @@ class Resolver:
                 obj = child
                 continue
             if not isinstance(entry.value, EvalObject):
-                raise SconError("PathConflict", "path conflicts with scalar value", span)
+                if entry.layer != "base":
+                    raise SconError("PathConflict", "path conflicts with scalar value", span)
+                entry.value = EvalObject()
             if index == len(path) - 1 and entry.layer == "local" and entry.kind != "structural":
                 raise SconError("PathConflict", "object field conflicts with ordinary value", span)
             entry.layer = "local"
@@ -306,9 +320,28 @@ def _overlay_base(target: EvalObject, source: EvalObject) -> None:
     for key, entry in source.entries.items():
         existing = target.entries.get(key)
         if existing is None:
-            target.entries[key] = EvalEntry(_clone_any(entry.value), "base", "ordinary")
+            target.entries[key] = _clone_entry_as_base(entry)
         elif existing.layer == "base":
-            _overlay_local(existing, _clone_any(entry.value), entry.kind)
+            if isinstance(existing.value, EvalObject) and isinstance(entry.value, EvalObject):
+                _overlay_base(existing.value, entry.value)
+            else:
+                incoming = _clone_entry_as_base(entry)
+                existing.value = incoming.value
+                existing.layer = "base"
+                existing.kind = "ordinary"
+
+
+def _clone_entry_as_base(entry: EvalEntry) -> EvalEntry:
+    return EvalEntry(_clone_as_base(entry.value), "base", "ordinary")
+
+
+def _clone_as_base(value: SconValue | EvalObject) -> SconValue | EvalObject:
+    if not isinstance(value, EvalObject):
+        return clone_value(value)
+    out = EvalObject()
+    for key, entry in value.entries.items():
+        out.entries[key] = _clone_entry_as_base(entry)
+    return out
 
 
 def _overlay_local(existing: EvalEntry, value: SconValue | EvalObject, kind: str) -> None:
@@ -338,6 +371,7 @@ def _invalid_include_path(path: str) -> bool:
         or "*" in path
         or path.startswith("~")
         or path.startswith("$")
+        or path.startswith("/")
         or os.path.isabs(path)
         or (len(path) >= 3 and path[1] == ":" and path[2] in "\\/")
     )

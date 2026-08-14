@@ -1,0 +1,14 @@
+base {
+  x = 1
+  nested = { z = 2 }
+}
+numbers = [3, 4]
+
+items = [
+  {
+    ... ${base}
+    copy = ${base.nested}
+    expanded = [... ${numbers}]
+    label = "x=${base.x}"
+  },
+]

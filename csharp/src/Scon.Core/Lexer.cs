@@ -40,12 +40,13 @@ internal static class Lexer
             var ch = source[index++];
             if (ch == '"') return index;
             if (ch is '\n' or '\r') Fail(ErrorCode.UnterminatedString, "raw multiline strings are invalid", index - 1, index);
+            if (ch < 0x20) Fail(ErrorCode.InvalidCharacter, "control character in string", index - 1, index);
             if (ch == '\\')
             {
                 if (index >= source.Length) Fail(ErrorCode.UnterminatedString, "unterminated string escape", index, index);
                 var escaped = source[index++];
                 if ("\"\\/bfnrt$".Contains(escaped)) continue;
-                if (escaped == 'u') { for (var i = 0; i < 4; i++, index++) if (index >= source.Length || !Uri.IsHexDigit(source[index])) Fail(ErrorCode.InvalidEscape, "invalid unicode escape", index, Math.Min(index + 1, source.Length)); continue; }
+                if (escaped == 'u') { var unicodeStart = index; for (var i = 0; i < 4; i++, index++) if (index >= source.Length || !Uri.IsHexDigit(source[index])) Fail(ErrorCode.InvalidEscape, "invalid unicode escape", index, Math.Min(index + 1, source.Length)); var code = int.Parse(source[unicodeStart..index], NumberStyles.HexNumber, CultureInfo.InvariantCulture); if (code is >= 0xD800 and <= 0xDFFF) Fail(ErrorCode.InvalidEscape, "unicode surrogate escapes are invalid", unicodeStart, index); continue; }
                 Fail(ErrorCode.InvalidEscape, "invalid string escape", index - 2, index - 1);
             }
         }

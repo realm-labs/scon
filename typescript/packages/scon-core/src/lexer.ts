@@ -101,14 +101,18 @@ function lexString(source: string, index: number): number {
     const ch = source[index++]!;
     if (ch === '"') return index;
     if (ch === "\n" || ch === "\r") fail("UnterminatedString", "raw multiline strings are invalid", index - 1, index);
+    if (ch.charCodeAt(0) < 0x20) fail("InvalidCharacter", "control character in string", index - 1, index);
     if (ch === "\\") {
       if (index >= source.length) fail("UnterminatedString", "unterminated string escape", index, index);
       const escaped = source[index++]!;
       if ('"\\/bfnrt$'.includes(escaped)) continue;
       if (escaped === "u") {
+        const unicodeStart = index;
         for (let n = 0; n < 4; n++, index++) {
           if (!/[0-9a-fA-F]/.test(source[index] ?? "")) fail("InvalidEscape", "invalid unicode escape", index, index + 1);
         }
+        const code = Number.parseInt(source.slice(unicodeStart, index), 16);
+        if (code >= 0xd800 && code <= 0xdfff) fail("InvalidEscape", "unicode surrogate escapes are invalid", unicodeStart, index);
         continue;
       }
       fail("InvalidEscape", "invalid string escape", index - 2, index - 1);

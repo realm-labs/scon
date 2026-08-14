@@ -30,6 +30,7 @@ not part of fixture compatibility.
 
 ## Number Expectations
 
-Expected values use JSON numbers. This describes the spec-level resolved data
-model and does not require implementations to use Rust's internal numeric
-representation.
+Expected values use JSON numbers. SCON itself distinguishes negative `i64`,
+non-negative `u64`, and finite `f64` values as defined by the specification;
+an implementation may use different internal types if it preserves those ranges,
+parsing rules, and canonical interpolation text.

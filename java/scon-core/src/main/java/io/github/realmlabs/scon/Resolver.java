@@ -14,6 +14,8 @@ final class Resolver {
     private final Map<Path, Ast.Document> cache = new HashMap<>();
     private final EvalObject root = new EvalObject();
     private final List<List<String>> inProgress = new ArrayList<>(List.of(List.of()));
+    private EvalObject lookupRoot;
+    private List<List<String>> lookupInProgress;
 
     Resolver(LoadOptions options) {
         this.options = options;
@@ -38,8 +40,15 @@ final class Resolver {
                 }
                 overlayBase(objectAt(path, spread.span()), source);
             } else if (member instanceof Ast.Include include) {
+                localSeen = true;
                 Ast.Document included = loadInclude(file, include);
-                evalObject(included.root(), path, included.file());
+                Path includedPath = included.file() == null ? null : Path.of(included.file());
+                if (includedPath != null) stack.add(includedPath);
+                try {
+                    evalObject(included.root(), path, included.file());
+                } finally {
+                    if (includedPath != null) stack.remove(stack.size() - 1);
+                }
             } else if (member instanceof Ast.Field field) {
                 localSeen = true;
                 evalField(field, path, file);
@@ -81,6 +90,8 @@ final class Resolver {
             nested.stack.addAll(stack);
             nested.seen.addAll(seen);
             nested.cache.putAll(cache);
+            nested.lookupRoot = lookupRoot == null ? root : lookupRoot;
+            nested.lookupInProgress = lookupInProgress == null ? inProgress : lookupInProgress;
             nested.evalObject(objectValue.object(), List.of(), file);
             return nested.root;
         }
@@ -127,10 +138,10 @@ final class Resolver {
 
     private EvalEntry lookup(Ast.PathNode path, Span span) {
         var names = path.segments().stream().map(Ast.PathSegment::value).toList();
-        for (var active : inProgress) {
+        for (var active : lookupInProgress == null ? inProgress : lookupInProgress) {
             if (active.equals(names)) throw new SconException(ErrorCode.MissingReference, "reference is not completed yet", span);
         }
-        EvalObject object = root;
+        EvalObject object = lookupRoot == null ? root : lookupRoot;
         EvalEntry entry = null;
         for (int i = 0; i < names.size(); i++) {
             entry = object.entries.get(names.get(i));
@@ -156,7 +167,17 @@ final class Resolver {
                 object = child;
                 continue;
             }
-            if (!(entry.value instanceof EvalObject next)) throw new SconException(ErrorCode.PathConflict, "path conflicts with scalar value", span);
+            EvalObject next;
+            if (entry.value instanceof EvalObject existingObject) {
+                next = existingObject;
+            } else if (entry.layer.equals("base")) {
+                next = new EvalObject();
+                entry.value = next;
+                entry.layer = "local";
+                entry.kind = "structural";
+            } else {
+                throw new SconException(ErrorCode.PathConflict, "path conflicts with scalar value", span);
+            }
             if (i == path.size() - 1 && entry.layer.equals("local") && !entry.kind.equals("structural")) {
                 throw new SconException(ErrorCode.PathConflict, "object field conflicts with ordinary value", span);
             }
@@ -280,9 +301,30 @@ final class Resolver {
     private static void overlayBase(EvalObject target, EvalObject source) {
         for (var entry : source.entries.entrySet()) {
             EvalEntry existing = target.entries.get(entry.getKey());
-            if (existing == null) target.entries.put(entry.getKey(), new EvalEntry(cloneAny(entry.getValue().value), "base", "ordinary"));
-            else if (existing.layer.equals("base")) overlayLocal(existing, cloneAny(entry.getValue().value), entry.getValue().kind);
+            if (existing == null) {
+                target.entries.put(entry.getKey(), cloneEntryAsBase(entry.getValue()));
+            } else if (existing.layer.equals("base")) {
+                if (existing.value instanceof EvalObject a && entry.getValue().value instanceof EvalObject b) {
+                    overlayBase(a, b);
+                } else {
+                    EvalEntry incoming = cloneEntryAsBase(entry.getValue());
+                    existing.value = incoming.value;
+                    existing.layer = "base";
+                    existing.kind = "ordinary";
+                }
+            }
         }
+    }
+
+    private static EvalEntry cloneEntryAsBase(EvalEntry entry) {
+        return new EvalEntry(cloneAsBase(entry.value), "base", "ordinary");
+    }
+
+    private static Object cloneAsBase(Object value) {
+        if (!(value instanceof EvalObject object)) return cloneAny(value);
+        var out = new EvalObject();
+        for (var entry : object.entries.entrySet()) out.entries.put(entry.getKey(), cloneEntryAsBase(entry.getValue()));
+        return out;
     }
 
     private static void overlayLocal(EvalEntry existing, Object value, String kind) {

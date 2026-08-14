@@ -150,12 +150,14 @@ func (p *parser) parseObject(opening token) (*astObject, error) {
 			return nil, err
 		}
 		members = append(members, member)
-		p.skipTrivia()
+		sawNewline := p.skipTrivia()
 		if p.match(tokComma) {
 			p.skipTrivia()
 			if p.check(tokComma) {
 				return nil, sconError(UnexpectedToken, "consecutive commas are invalid", p.peek().span)
 			}
+		} else if !p.check(tokRightBrace) && !p.check(tokEOF) && !sawNewline {
+			return nil, sconError(UnexpectedToken, "object members must be separated by newline or comma", p.peek().span)
 		}
 	}
 	closing, err := p.expect(tokRightBrace, "expected '}'")
@@ -174,12 +176,14 @@ func (p *parser) parseObjectBody(start int) (*astObject, error) {
 			return nil, err
 		}
 		members = append(members, member)
-		p.skipTrivia()
+		sawNewline := p.skipTrivia()
 		if p.match(tokComma) {
 			p.skipTrivia()
 			if p.check(tokComma) {
 				return nil, sconError(UnexpectedToken, "consecutive commas are invalid", p.peek().span)
 			}
+		} else if !p.check(tokRightBrace) && !p.check(tokEOF) && !sawNewline {
+			return nil, sconError(UnexpectedToken, "object members must be separated by newline or comma", p.peek().span)
 		}
 	}
 	end := start
@@ -207,6 +211,7 @@ func (p *parser) parseObjectMember() (astMember, error) {
 	}
 	if p.match(tokSpread) {
 		spread := p.previous()
+		p.skipInlineTrivia()
 		sub, err := p.parseSubstitution()
 		if err != nil {
 			return nil, err
@@ -273,6 +278,7 @@ func (p *parser) parseArray(opening token) (astArray, error) {
 	for !p.check(tokRightBracket) && !p.check(tokEOF) {
 		itemStart := p.peek().span.Start
 		if p.match(tokSpread) {
+			p.skipInlineTrivia()
 			sub, err := p.parseSubstitution()
 			if err != nil {
 				return astArray{}, err
@@ -464,9 +470,16 @@ func parseInterpolationPath(text string, base int) (astPath, error) {
 	return path, nil
 }
 
-func (p *parser) skipTrivia() {
-	for p.match(tokWhitespace) || p.match(tokNewline) || p.match(tokComment) {
+func (p *parser) skipTrivia() bool {
+	sawNewline := false
+	for p.check(tokWhitespace) || p.check(tokNewline) || p.check(tokComment) {
+		if p.match(tokNewline) {
+			sawNewline = true
+		} else {
+			p.index++
+		}
 	}
+	return sawNewline
 }
 func (p *parser) skipInlineTrivia() {
 	for p.match(tokWhitespace) || p.match(tokComment) {

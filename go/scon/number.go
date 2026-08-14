@@ -92,7 +92,11 @@ func (n Number) String() string {
 	case NumberU64:
 		return strconv.FormatUint(n.u64, 10)
 	default:
-		return strconv.FormatFloat(n.f64, 'g', -1, 64)
+		text := strconv.FormatFloat(n.f64, 'g', -1, 64)
+		if !strings.ContainsAny(text, ".eE") {
+			text += ".0"
+		}
+		return text
 	}
 }
 

@@ -112,12 +112,14 @@ type evalObject struct {
 func (*evalObject) isValue() {}
 
 type resolver struct {
-	options LoadOptions
-	root    *evalObject
-	stack   []string
-	seen    map[string]bool
-	cache   map[string]*document
-	inProg  [][]string
+	options      LoadOptions
+	root         *evalObject
+	stack        []string
+	seen         map[string]bool
+	cache        map[string]*document
+	inProg       [][]string
+	lookupRoot   *evalObject
+	lookupInProg [][]string
 }
 
 func newResolver(options LoadOptions) *resolver {
@@ -162,11 +164,15 @@ func (r *resolver) evalObject(obj *astObject, path []string, sourcePath string) 
 			}
 			overlayBase(obj, spread)
 		case astInclude:
+			localSeen = true
 			included, err := r.loadInclude(sourcePath, m)
 			if err != nil {
 				return err
 			}
-			if err := r.evalObject(included.root, path, included.file); err != nil {
+			r.stack = append(r.stack, included.file)
+			err = r.evalObject(included.root, path, included.file)
+			r.stack = r.stack[:len(r.stack)-1]
+			if err != nil {
 				return err
 			}
 		case astField:
@@ -250,10 +256,18 @@ func (r *resolver) evalValue(value astValue, sourcePath string) (Value, error) {
 		nested.stack = r.stack
 		nested.seen = r.seen
 		nested.cache = r.cache
+		nested.lookupRoot = r.root
+		if r.lookupRoot != nil {
+			nested.lookupRoot = r.lookupRoot
+		}
+		nested.lookupInProg = r.inProg
+		if r.lookupInProg != nil {
+			nested.lookupInProg = r.lookupInProg
+		}
 		if err := nested.evalObject(v.object, nil, sourcePath); err != nil {
 			return nil, err
 		}
-		return publicObject(nested.root), nil
+		return nested.root, nil
 	}
 	return nil, simpleError(UnexpectedToken, "unknown value")
 }
@@ -295,12 +309,19 @@ func (r *resolver) evalString(value astString) (Value, error) {
 
 func (r *resolver) lookup(path astPath, span Span) (*evalEntry, error) {
 	names := pathNames(path)
-	for _, prog := range r.inProg {
+	inProg := r.inProg
+	if r.lookupInProg != nil {
+		inProg = r.lookupInProg
+	}
+	for _, prog := range inProg {
 		if equalPath(names, prog) {
 			return nil, sconError(MissingReference, "reference is not completed yet", span)
 		}
 	}
 	current := r.root
+	if r.lookupRoot != nil {
+		current = r.lookupRoot
+	}
 	var entry *evalEntry
 	for i, name := range names {
 		entry = current.entries[name]
@@ -331,7 +352,13 @@ func (r *resolver) ensureLocalObject(path []string, span Span) error {
 		}
 		object, ok := entry.value.(*evalObject)
 		if !ok {
-			return sconError(PathConflict, "path conflicts with scalar value", span)
+			if entry.layer != layerBase {
+				return sconError(PathConflict, "path conflicts with scalar value", span)
+			}
+			object = newEvalObject()
+			entry.value = object
+			entry.layer = layerLocal
+			entry.kind = kindStructuralObject
 		}
 		if i == len(path)-1 {
 			if entry.layer == layerLocal && entry.kind != kindStructuralObject {
@@ -520,18 +547,38 @@ func overlayBase(target *evalObject, source *evalObject) {
 		entry := source.entries[key]
 		existing := target.entries[key]
 		if existing == nil {
-			target.entries[key] = &evalEntry{value: deepCopy(entry.value), layer: layerBase, kind: kindOrdinaryValue}
+			target.entries[key] = cloneEntryAsBase(entry)
 			target.order = append(target.order, key)
 		} else if existing.layer == layerBase {
 			if a, ok := existing.value.(*evalObject); ok {
 				if b, ok := entry.value.(*evalObject); ok {
-					mergeOverride(a, b)
+					overlayBase(a, b)
 					continue
 				}
 			}
-			existing.value = deepCopy(entry.value)
+			incoming := cloneEntryAsBase(entry)
+			existing.value = incoming.value
+			existing.layer = layerBase
+			existing.kind = kindOrdinaryValue
 		}
 	}
+}
+
+func cloneEntryAsBase(entry *evalEntry) *evalEntry {
+	return &evalEntry{value: cloneValueAsBase(entry.value), layer: layerBase, kind: kindOrdinaryValue}
+}
+
+func cloneValueAsBase(value Value) Value {
+	object, ok := value.(*evalObject)
+	if !ok {
+		return deepCopy(value)
+	}
+	out := newEvalObject()
+	for _, key := range object.order {
+		out.entries[key] = cloneEntryAsBase(object.entries[key])
+		out.order = append(out.order, key)
+	}
+	return out
 }
 
 func overlayLocal(existing *evalEntry, value Value, k kind) {

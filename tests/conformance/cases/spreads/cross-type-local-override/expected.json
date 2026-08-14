@@ -1,0 +1,10 @@
+{
+  "base": {
+    "scalar": 1,
+    "object": { "inherited": true }
+  },
+  "target": {
+    "scalar": { "local": true },
+    "object": "local"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "base_object": { "value": 1 },
+  "base_array": [1, 2],
+  "object": { "value": 1 },
+  "array": [1, 2, 3]
+}

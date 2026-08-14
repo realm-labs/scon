@@ -1,0 +1,5 @@
+{
+  "first": { "value": 1, "nested": { "left": 1, "shared": 1 } },
+  "second": { "value": 2, "nested": { "shared": 2, "right": 2 } },
+  "target": { "value": 3, "nested": { "left": 1, "shared": 3, "right": 2 } }
+}

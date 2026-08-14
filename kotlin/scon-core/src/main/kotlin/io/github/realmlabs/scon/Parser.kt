@@ -26,10 +26,12 @@ internal class Parser(
         skipTrivia()
         while (!check(SconTokenKind.RightBrace) && !check(SconTokenKind.Eof)) {
             members += parseObjectMember()
-            skipTrivia()
+            val sawNewline = skipTrivia()
             if (matches(SconTokenKind.Comma)) {
                 skipTrivia()
                 if (check(SconTokenKind.Comma)) throw error(SconErrorCode.UnexpectedToken, "consecutive commas are invalid", peek())
+            } else if (!check(SconTokenKind.RightBrace) && !check(SconTokenKind.Eof) && !sawNewline) {
+                throw error(SconErrorCode.UnexpectedToken, "object members must be separated by newline or comma", peek())
             }
         }
         val closing = expect(SconTokenKind.RightBrace, "expected '}'")
@@ -41,10 +43,12 @@ internal class Parser(
         skipTrivia()
         while (!check(SconTokenKind.Eof) && !check(SconTokenKind.RightBrace)) {
             members += parseObjectMember()
-            skipTrivia()
+            val sawNewline = skipTrivia()
             if (matches(SconTokenKind.Comma)) {
                 skipTrivia()
                 if (check(SconTokenKind.Comma)) throw error(SconErrorCode.UnexpectedToken, "consecutive commas are invalid", peek())
+            } else if (!check(SconTokenKind.RightBrace) && !check(SconTokenKind.Eof) && !sawNewline) {
+                throw error(SconErrorCode.UnexpectedToken, "object members must be separated by newline or comma", peek())
             }
         }
         val end = members.lastOrNull()?.span?.end ?: start
@@ -70,6 +74,7 @@ internal class Parser(
         }
         if (matches(SconTokenKind.Spread)) {
             val spread = previous()
+            skipInlineTrivia()
             val substitution = parseSubstitution()
             return AstObjectSpread(substitution, SourceSpan(spread.span.start, substitution.span.end))
         }
@@ -108,6 +113,7 @@ internal class Parser(
         while (!check(SconTokenKind.RightBracket) && !check(SconTokenKind.Eof)) {
             val itemStart = peek().span.start
             items += if (matches(SconTokenKind.Spread)) {
+                skipInlineTrivia()
                 val substitution = parseSubstitution()
                 AstArraySpread(substitution, SourceSpan(itemStart, substitution.span.end))
             } else {
@@ -238,8 +244,13 @@ internal class Parser(
         return path
     }
 
-    private fun skipTrivia() {
-        while (check(SconTokenKind.Whitespace) || check(SconTokenKind.Newline) || check(SconTokenKind.Comment)) index++
+    private fun skipTrivia(): Boolean {
+        var sawNewline = false
+        while (check(SconTokenKind.Whitespace) || check(SconTokenKind.Newline) || check(SconTokenKind.Comment)) {
+            if (check(SconTokenKind.Newline)) sawNewline = true
+            index++
+        }
+        return sawNewline
     }
 
     private fun skipInlineTrivia() {

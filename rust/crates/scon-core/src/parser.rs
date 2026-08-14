@@ -334,7 +334,14 @@ impl<'a> Parser<'a> {
                 let start = self.pos;
                 self.bump();
                 self.skip_ident_continue();
-                Ok(self.source[start..self.pos].to_string())
+                let segment = &self.source[start..self.pos];
+                if matches!(segment, "include" | "true" | "false" | "null") {
+                    return Err(self.err(
+                        ErrorCode::UnexpectedToken,
+                        "reserved word must be quoted when used as a path segment",
+                    ));
+                }
+                Ok(segment.to_string())
             }
             _ => Err(self.err(ErrorCode::UnexpectedToken, "expected path segment")),
         }

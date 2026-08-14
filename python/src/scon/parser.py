@@ -176,11 +176,13 @@ class Parser:
         self._skip_trivia()
         while not self._check(end) and not self._check("eof"):
             members.append(self._parse_member())
-            self._skip_trivia()
+            saw_newline = self._skip_trivia()
             if self._match(","):
                 self._skip_trivia()
                 if self._check(","):
                     raise SconError("UnexpectedToken", "consecutive commas are invalid", self._peek().span)
+            elif not self._check(end) and not self._check("eof") and not saw_newline:
+                raise SconError("UnexpectedToken", "object members must be separated by newline or comma", self._peek().span)
         return members
 
     def _parse_member(self) -> AstMember:
@@ -194,6 +196,7 @@ class Parser:
             return AstInclude(path, Span(include.span.start, path.span.end))
         if self._match("..."):
             spread = self._previous()
+            self._skip_inline_trivia()
             sub = self._parse_substitution()
             return AstObjectSpread(sub, Span(spread.span.start, sub.span.end))
         path = self._parse_path()
@@ -238,6 +241,7 @@ class Parser:
         while not self._check("]") and not self._check("eof"):
             start = self._peek().span.start
             if self._match("..."):
+                self._skip_inline_trivia()
                 sub = self._parse_substitution()
                 items.append(AstArraySpread(sub, Span(start, sub.span.end)))
             else:
@@ -279,9 +283,14 @@ class Parser:
         parts, value = _parse_string_parts(token)
         return AstString(value, token.text, parts, token.span)
 
-    def _skip_trivia(self) -> None:
-        while self._match("ws") or self._match("newline") or self._match("comment"):
-            pass
+    def _skip_trivia(self) -> bool:
+        saw_newline = False
+        while self._check("ws") or self._check("newline") or self._check("comment"):
+            if self._match("newline"):
+                saw_newline = True
+            else:
+                self.index += 1
+        return saw_newline
 
     def _skip_inline_trivia(self) -> None:
         while self._match("ws") or self._match("comment"):

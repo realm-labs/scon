@@ -1,0 +1,4 @@
+whole = 1e3
+fraction = 1.25
+negative_zero = -0.0
+text = "${whole}|${fraction}|${negative_zero}"

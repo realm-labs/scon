@@ -45,8 +45,13 @@ public sealed record SconNumber
     {
         NumberKind.I64 => I64Value.ToString(CultureInfo.InvariantCulture),
         NumberKind.U64 => U64Value.ToString(CultureInfo.InvariantCulture),
-        _ => F64Value.ToString("G17", CultureInfo.InvariantCulture),
+        _ => FormatF64(F64Value),
     };
+    private static string FormatF64(double value)
+    {
+        var text = value.ToString("R", CultureInfo.InvariantCulture);
+        return text.IndexOfAny(['.', 'e', 'E']) >= 0 ? text : text + ".0";
+    }
 }
 public sealed record SconNumberValue(SconNumber Number) : SconValue;
 

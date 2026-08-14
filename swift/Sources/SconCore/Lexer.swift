@@ -61,15 +61,19 @@ enum Lexer {
             let ch = chars[i]; i += 1
             if ch == "\"" { return i }
             if ch == "\n" || ch == "\r" { throw SconError(.UnterminatedString, "raw multiline strings are invalid", span: Span(start: i - 1, end: i)) }
+            if ch.unicodeScalars.first!.value < 0x20 { throw SconError(.InvalidCharacter, "control character in string", span: Span(start: i - 1, end: i)) }
             if ch == "\\" {
                 guard i < chars.count else { throw SconError(.UnterminatedString, "unterminated string escape", span: Span(start: i, end: i)) }
                 let escaped = chars[i]; i += 1
                 if "\"\\/bfnrt$".contains(escaped) { continue }
                 if escaped == "u" {
+                    let unicodeStart = i
                     for _ in 0..<4 {
                         guard i < chars.count && chars[i].isHexDigit else { throw SconError(.InvalidEscape, "invalid unicode escape", span: Span(start: i, end: min(i + 1, chars.count))) }
                         i += 1
                     }
+                    let code = Int(String(chars[unicodeStart..<i]), radix: 16)!
+                    if (0xD800...0xDFFF).contains(code) { throw SconError(.InvalidEscape, "unicode surrogate escapes are invalid", span: Span(start: unicodeStart, end: i)) }
                     continue
                 }
                 throw SconError(.InvalidEscape, "invalid string escape", span: Span(start: i - 2, end: i - 1))

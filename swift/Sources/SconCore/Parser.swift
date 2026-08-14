@@ -16,15 +16,16 @@ final class Parser {
     private func parseMembers(_ end: String) throws -> [AstMember] {
         var members: [AstMember] = []; skipTrivia()
         while !check(end) && !check("eof") {
-            members.append(try parseMember()); skipTrivia()
+            members.append(try parseMember()); let sawNewline = skipTrivia()
             if match(",") { skipTrivia(); if check(",") { throw SconError(.UnexpectedToken, "consecutive commas are invalid", span: peek().span) } }
+            else if !check(end) && !check("eof") && !sawNewline { throw SconError(.UnexpectedToken, "object members must be separated by newline or comma", span: peek().span) }
         }
         return members
     }
     private func parseMember() throws -> AstMember {
         skipTrivia()
         if match("include") { let inc = previous(); skipInlineTrivia(); let path = try parseString(); if path.parts.contains(where: { if case .interpolation = $0 { true } else { false } }) { throw SconError(.UnexpectedToken, "include path must be a literal string", span: path.span) }; return .include(AstInclude(path: path, span: Span(start: inc.span.start, end: path.span.end))) }
-        if match("...") { let spread = previous(); let sub = try parseSubstitution(); return .objectSpread(AstObjectSpread(sub: sub, span: Span(start: spread.span.start, end: sub.span.end))) }
+        if match("...") { let spread = previous(); skipInlineTrivia(); let sub = try parseSubstitution(); return .objectSpread(AstObjectSpread(sub: sub, span: Span(start: spread.span.start, end: sub.span.end))) }
         let path = try parsePath(); skipInlineTrivia()
         let value: AstValue
         if match("=") { skipInlineTrivia(); if check("newline") { throw SconError(.UnexpectedToken, "field value cannot start on the next line", span: peek().span) }; value = try parseValue() }
@@ -48,7 +49,7 @@ final class Parser {
         var items: [AstArrayItem] = []; skipTrivia()
         while !check("]") && !check("eof") {
             let start = peek().span.start
-            if match("...") { let sub = try parseSubstitution(); items.append(.spread(sub, Span(start: start, end: sub.span.end))) }
+            if match("...") { skipInlineTrivia(); let sub = try parseSubstitution(); items.append(.spread(sub, Span(start: start, end: sub.span.end))) }
             else { let value = try parseValue(); items.append(.value(value, value.span)) }
             skipTrivia(); if !match(",") { break }; skipTrivia(); if check(",") { throw SconError(.UnexpectedToken, "consecutive commas are invalid", span: peek().span) }
         }
@@ -80,7 +81,7 @@ final class Parser {
         let parser = Parser(adjusted); let path = try parser.parsePath(); _ = try parser.expect("eof", "expected end of interpolation"); return path
     }
     private func invalidRoot() throws -> AstObject { throw SconError(.InvalidRootType, "SCON document root must be an object", span: peek().span) }
-    private func skipTrivia() { while match("ws") || match("newline") || match("comment") {} }
+    @discardableResult private func skipTrivia() -> Bool { var sawNewline = false; while check("ws") || check("newline") || check("comment") { if match("newline") { sawNewline = true } else { index += 1 } }; return sawNewline }
     private func skipInlineTrivia() { while match("ws") || match("comment") {} }
     private func match(_ kind: String) -> Bool { if !check(kind) { return false }; index += 1; return true }
     private func check(_ kind: String) -> Bool { peek().kind == kind }

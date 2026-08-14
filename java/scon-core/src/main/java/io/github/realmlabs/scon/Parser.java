@@ -47,12 +47,14 @@ final class Parser {
         skipTrivia();
         while (!check(end) && !check("eof")) {
             members.add(parseMember());
-            skipTrivia();
+            boolean sawNewline = skipTrivia();
             if (match(",")) {
                 skipTrivia();
                 if (check(",")) {
                     throw new SconException(ErrorCode.UnexpectedToken, "consecutive commas are invalid", peek().span());
                 }
+            } else if (!check(end) && !check("eof") && !sawNewline) {
+                throw new SconException(ErrorCode.UnexpectedToken, "object members must be separated by newline or comma", peek().span());
             }
         }
         return members;
@@ -71,6 +73,7 @@ final class Parser {
         }
         if (match("...")) {
             var spread = previous();
+            skipInlineTrivia();
             var sub = parseSubstitution();
             return new Ast.ObjectSpread(sub, new Span(spread.span().start(), sub.span().end()));
         }
@@ -117,6 +120,7 @@ final class Parser {
         while (!check("]") && !check("eof")) {
             int start = peek().span().start();
             if (match("...")) {
+                skipInlineTrivia();
                 var sub = parseSubstitution();
                 items.add(new Ast.ArraySpread(sub, new Span(start, sub.span().end())));
             } else {
@@ -232,8 +236,13 @@ final class Parser {
         return path;
     }
 
-    private void skipTrivia() {
-        while (match("ws") || match("newline") || match("comment")) {}
+    private boolean skipTrivia() {
+        boolean sawNewline = false;
+        while (check("ws") || check("newline") || check("comment")) {
+            if (match("newline")) sawNewline = true;
+            else index++;
+        }
+        return sawNewline;
     }
 
     private void skipInlineTrivia() {

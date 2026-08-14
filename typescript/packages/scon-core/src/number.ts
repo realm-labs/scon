@@ -28,7 +28,9 @@ export function parseNumber(raw: string, span: Span): SconNumber {
 }
 
 export function numberToString(value: SconNumber): string {
-  return value.kind === "f64" ? String(value.value) : value.value.toString();
+  if (value.kind !== "f64") return value.value.toString();
+  const text = Object.is(value.value, -0) ? "-0" : String(value.value);
+  return /[.eE]/.test(text) ? text : `${text}.0`;
 }
 
 function invalidNumber(raw: string, span: Span, reason: string): SconError {

@@ -1,0 +1,10 @@
+base {
+  scalar = 1
+  object = { inherited = true }
+}
+
+target {
+  ...${base}
+  scalar = { local = true }
+  object = "local"
+}
