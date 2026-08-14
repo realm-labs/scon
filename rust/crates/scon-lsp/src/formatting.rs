@@ -51,6 +51,8 @@ mod tests {
             r#"
 defaults {
 host="127.0.0.1"
+
+port=8080
 }
 "#
             .to_string(),
@@ -70,5 +72,10 @@ host="127.0.0.1"
 
         assert_eq!(edits.len(), 1);
         scon::parse_source(&edits[0].new_text, scon::ParseOptions::default()).unwrap();
+        assert!(
+            edits[0]
+                .new_text
+                .contains("  host = \"127.0.0.1\"\n\n  port = 8080")
+        );
     }
 }

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::ast::Span;
+use crate::ir::Span;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -58,7 +58,7 @@ impl Error {
         }
     }
 
-    pub(crate) fn at(mut self, loc: crate::ast::Location) -> Self {
+    pub(crate) fn at(mut self, loc: crate::ir::Location) -> Self {
         self.file = loc.file;
         self.line = loc.line;
         self.column = loc.column;

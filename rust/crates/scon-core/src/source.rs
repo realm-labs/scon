@@ -1,4 +1,4 @@
-use crate::ast::Span;
+use crate::ir::Span;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourcePosition {
@@ -266,27 +266,49 @@ fn consume_comment(bytes: &[u8], mut pos: usize) -> usize {
 
 fn consume_string(bytes: &[u8], mut pos: usize) -> usize {
     pos += 1;
-    let mut escaped = false;
     while let Some(byte) = bytes.get(pos).copied() {
-        pos += 1;
-        if escaped {
-            escaped = false;
-            continue;
-        }
         match byte {
-            b'\\' => escaped = true,
-            b'"' => break,
-            b'\n' | b'\r' => break,
-            _ => {}
+            b'\\' => pos = (pos + 2).min(bytes.len()),
+            b'"' => return pos + 1,
+            b'$' if bytes.get(pos + 1) == Some(&b'{') => {
+                pos = consume_string_interpolation(bytes, pos + 2);
+            }
+            b'\n' | b'\r' => return pos + 1,
+            _ => pos += 1,
         }
     }
     pos
 }
 
-fn is_ident_start(ch: u8) -> bool {
+fn consume_string_interpolation(bytes: &[u8], mut pos: usize) -> usize {
+    while let Some(byte) = bytes.get(pos).copied() {
+        match byte {
+            b'"' => pos = consume_quoted_path_segment(bytes, pos),
+            b'}' => return pos + 1,
+            b'\n' | b'\r' => return pos,
+            _ => pos += 1,
+        }
+    }
+    pos
+}
+
+fn consume_quoted_path_segment(bytes: &[u8], mut pos: usize) -> usize {
+    pos += 1;
+    while let Some(byte) = bytes.get(pos).copied() {
+        match byte {
+            b'\\' => pos = (pos + 2).min(bytes.len()),
+            b'"' => return pos + 1,
+            b'\n' | b'\r' => return pos,
+            _ => pos += 1,
+        }
+    }
+    pos
+}
+
+pub(crate) fn is_ident_start(ch: u8) -> bool {
     ch.is_ascii_alphabetic() || ch == b'_'
 }
 
-fn is_ident_continue(ch: u8) -> bool {
+pub(crate) fn is_ident_continue(ch: u8) -> bool {
     ch.is_ascii_alphanumeric() || ch == b'_' || ch == b'-'
 }

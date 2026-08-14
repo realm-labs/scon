@@ -2,16 +2,17 @@
 #![allow(clippy::result_large_err)]
 
 mod analysis;
-mod ast;
 mod de;
 mod error;
 mod eval;
 mod format;
+mod ir;
 mod limits;
 mod loader;
-mod parser;
+mod lower;
 mod ser;
 mod source;
+mod syntax;
 mod value;
 
 use std::path::Path;
@@ -27,6 +28,9 @@ pub use analysis::{
 pub use error::{Error, ErrorCode, Result};
 pub use limits::{Limits, LoadOptions};
 pub use source::{LineIndex, Token, TokenKind};
+pub use syntax::{
+    SconLanguage, SyntaxError, SyntaxKind, SyntaxNode, SyntaxParse, SyntaxToken, parse_syntax,
+};
 pub use value::{Number, Value};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -274,7 +278,7 @@ pub fn from_str<T>(source: &str) -> Result<T>
 where
     T: serde::de::DeserializeOwned,
 {
-    let doc = parser::parse_str(source, None)?;
+    let doc = lower::parse_document(source, None)?;
     let resolved = eval::eval_resolved_document(doc, &mut loader::NoopLoader)?;
     de::from_resolved(&resolved)
 }
@@ -303,7 +307,7 @@ pub fn to_string_fragment(value: &Value) -> String {
 }
 
 pub fn parse_str(source: &str) -> Result<Value> {
-    let doc = parser::parse_str(source, None)?;
+    let doc = lower::parse_document(source, None)?;
     eval::eval_document(doc, &mut loader::NoopLoader)
 }
 
@@ -645,6 +649,47 @@ url = "http://${defaults.host}"
     }
 
     #[test]
+    fn format_source_preserves_user_blank_lines() {
+        let source = r#"first=1
+
+# next group
+second {
+value=2
+
+other=3
+}
+items=[1,
+
+2]
+"#;
+
+        let formatted = format_source(source, FormatOptions::default()).unwrap();
+
+        assert_eq!(
+            formatted,
+            r#"first = 1
+
+# next group
+second {
+  value = 2
+
+  other = 3
+}
+items = [
+  1,
+
+  2
+]
+"#
+        );
+        assert_eq!(parse_str(source).unwrap(), parse_str(&formatted).unwrap());
+        assert_eq!(
+            format_source(&formatted, FormatOptions::default()).unwrap(),
+            formatted
+        );
+    }
+
+    #[test]
     fn format_source_escapes_interpolation_in_quoted_keys() {
         let formatted = format_source(r#""\${literal}" = true"#, FormatOptions::default()).unwrap();
 
@@ -679,7 +724,7 @@ url = "http://${defaults.host}"
     }
 
     #[test]
-    fn parse_source_exposes_parser_backed_comments_tokens_and_symbols() {
+    fn parse_source_exposes_cst_backed_comments_tokens_and_symbols() {
         let parsed = parse_source(
             r#"
 # leading
@@ -879,6 +924,30 @@ server {
             panic!("expected object root");
         };
         assert_eq!(root["read.only"], Value::String("${literal}".to_string()));
+    }
+
+    #[test]
+    fn string_interpolation_supports_quoted_path_segments_in_cst() {
+        let source = r#"
+root {
+  "quoted-key" = "value"
+}
+copy = "${root."quoted-key"}"
+"#;
+        let syntax = parse_syntax(source);
+        assert!(syntax.errors().is_empty(), "{:?}", syntax.errors());
+        assert_eq!(syntax.syntax().to_string(), source);
+        assert!(
+            syntax
+                .syntax()
+                .descendants()
+                .any(|node| node.kind() == SyntaxKind::Substitution)
+        );
+
+        let Value::Object(value) = parse_str(source).unwrap() else {
+            panic!("expected object root");
+        };
+        assert_eq!(value["copy"], Value::String("value".to_string()));
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import * as path from "path";
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, ServerOptions } from "vscode-languageclient/node";
 
@@ -5,7 +6,9 @@ let client: LanguageClient | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
   const config = vscode.workspace.getConfiguration("scon");
-  const command = config.get<string>("server.path", "scon-lsp");
+  const configuredCommand = config.get<string>("server.path", "").trim();
+  const serverName = process.platform === "win32" ? "scon-lsp.exe" : "scon-lsp";
+  const command = configuredCommand || context.asAbsolutePath(path.join("out", "server", serverName));
   const serverOptions: ServerOptions = { command };
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ scheme: "file", language: "scon" }],
@@ -16,7 +19,8 @@ export function activate(context: vscode.ExtensionContext) {
   };
 
   client = new LanguageClient("scon", "SCON Language Server", serverOptions, clientOptions);
-  context.subscriptions.push(client.start());
+  context.subscriptions.push(client);
+  void client.start();
 }
 
 export function deactivate(): Thenable<void> | undefined {

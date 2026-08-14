@@ -1,3 +1,5 @@
+//! Evaluation-oriented intermediate representation lowered from the lossless CST.
+
 #![allow(dead_code)]
 
 use std::path::PathBuf;

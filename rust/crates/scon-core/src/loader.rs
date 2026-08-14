@@ -2,10 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::ast::{Document, Location};
 use crate::error::{Error, ErrorCode, Result};
+use crate::ir::{Document, Location};
 use crate::limits::LoadOptions;
-use crate::parser;
+use crate::lower;
 
 pub(crate) trait IncludeLoader {
     fn load_include(
@@ -132,18 +132,19 @@ impl FileLoader {
                 format!("failed to read include file: {err}"),
             )
         })?;
-        let doc = parser::parse_str(&source, Some(path.to_path_buf())).map_err(|err| Error {
-            code: if is_include {
-                if err.code == ErrorCode::InvalidRootType {
-                    ErrorCode::IncludeRootTypeError
+        let doc =
+            lower::parse_document(&source, Some(path.to_path_buf())).map_err(|err| Error {
+                code: if is_include {
+                    if err.code == ErrorCode::InvalidRootType {
+                        ErrorCode::IncludeRootTypeError
+                    } else {
+                        ErrorCode::IncludeParseError
+                    }
                 } else {
-                    ErrorCode::IncludeParseError
-                }
-            } else {
-                err.code
-            },
-            ..err
-        })?;
+                    err.code
+                },
+                ..err
+            })?;
         self.stack.pop();
         self.cache.insert(path.to_path_buf(), doc.clone());
         Ok(doc)

@@ -24,3 +24,10 @@ path = "fuzz_targets/format_source.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "parse_syntax"
+path = "fuzz_targets/parse_syntax.rs"
+test = false
+doc = false
+bench = false

@@ -2,10 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::ast::{
+use crate::error::{Error, ErrorCode, Result};
+use crate::ir::{
     ArrayItem, AstValue, Document, LocalMember, ObjectBody, SconPath, Span, StringPart,
 };
-use crate::error::{Error, ErrorCode, Result};
 use crate::limits::LoadOptions;
 use crate::loader::IncludeLoader;
 use crate::source::{self, LineIndex, Token};
@@ -138,9 +138,10 @@ impl SourceStore for FileSourceStore {
 }
 
 pub fn parse_source(source: &str, options: ParseOptions) -> Result<ParsedDocument> {
-    let document = crate::parser::parse_str(source, options.file.clone())?;
+    let syntax = crate::syntax::parse_syntax(source);
+    let document = crate::lower::lower_document(source, &syntax, options.file.clone())?;
     let line_index = LineIndex::new(source);
-    let tokens = source::collect_tokens(source);
+    let tokens = syntax.source_tokens();
     let comments = source::comments_from_tokens(source, &line_index, &tokens);
     let symbols = collect_symbols(
         &document.body,
@@ -160,11 +161,12 @@ pub fn parse_source(source: &str, options: ParseOptions) -> Result<ParsedDocumen
 
 pub fn analyze_source(source: &str, options: ParseOptions) -> AnalyzedDocument {
     let file = options.file.clone();
-    let document = match crate::parser::parse_str(source, file.clone()) {
+    let syntax = crate::syntax::parse_syntax(source);
+    let document = match crate::lower::lower_document(source, &syntax, file.clone()) {
         Ok(document) => document,
         Err(err) => {
             let line_index = LineIndex::new(source);
-            let tokens = source::collect_tokens(source);
+            let tokens = syntax.source_tokens();
             let comments = source::comments_from_tokens(source, &line_index, &tokens);
             return AnalyzedDocument {
                 file,
@@ -181,6 +183,7 @@ pub fn analyze_source(source: &str, options: ParseOptions) -> AnalyzedDocument {
     };
     analyze_parsed_document(
         source,
+        &syntax,
         document,
         file,
         &mut crate::loader::NoopLoader,
@@ -200,11 +203,12 @@ pub fn analyze_file_with_store(
     let path = path.as_ref();
     let source = store.read_source(path).ok().flatten().unwrap_or_default();
     let file = Some(path.to_path_buf());
-    let document = match crate::parser::parse_str(&source, file.clone()) {
+    let syntax = crate::syntax::parse_syntax(&source);
+    let document = match crate::lower::lower_document(&source, &syntax, file.clone()) {
         Ok(document) => document,
         Err(err) => {
             let line_index = LineIndex::new(&source);
-            let tokens = source::collect_tokens(&source);
+            let tokens = syntax.source_tokens();
             let comments = source::comments_from_tokens(&source, &line_index, &tokens);
             return AnalyzedDocument {
                 file,
@@ -220,7 +224,7 @@ pub fn analyze_file_with_store(
         }
     };
     let mut loader = AnalysisLoader::new(path, options, store);
-    analyze_parsed_document(&source, document, file, &mut loader, |error| {
+    analyze_parsed_document(&source, &syntax, document, file, &mut loader, |error| {
         error
             .file
             .as_deref()
@@ -229,12 +233,13 @@ pub fn analyze_file_with_store(
 }
 
 pub fn format_source(source: &str, options: FormatOptions) -> Result<String> {
-    let document = crate::parser::parse_str(source, None)?;
-    Ok(SourceFormatter::new(source, options).format_document(&document))
+    let syntax = crate::syntax::parse_syntax(source);
+    let document = crate::lower::lower_document(source, &syntax, None)?;
+    Ok(SourceFormatter::new(source, options, syntax.syntax()).format_document(&document))
 }
 
 pub fn resolve_source(source: &str, options: ParseOptions) -> Result<Value> {
-    let doc = crate::parser::parse_str(source, options.file)?;
+    let doc = crate::lower::parse_document(source, options.file)?;
     crate::eval::eval_document(doc, &mut crate::loader::NoopLoader)
 }
 
@@ -299,13 +304,14 @@ pub fn diagnostic_from_error(error: &Error, source: &str) -> Diagnostic {
 
 fn analyze_parsed_document(
     source: &str,
+    syntax: &crate::syntax::SyntaxParse,
     document: Document,
     file: Option<PathBuf>,
     loader: &mut dyn IncludeLoader,
     diagnostic_source: impl Fn(&Error) -> Option<String>,
 ) -> AnalyzedDocument {
     let line_index = LineIndex::new(source);
-    let tokens = source::collect_tokens(source);
+    let tokens = syntax.source_tokens();
     let comments = source::comments_from_tokens(source, &line_index, &tokens);
     let mut semantic = SemanticCollector::new(source, &line_index, file.as_ref());
     semantic.collect_body(&document.body, &[]);
@@ -371,21 +377,22 @@ struct SourceFormatter<'a> {
 }
 
 impl<'a> SourceFormatter<'a> {
-    fn new(source: &'a str, options: FormatOptions) -> Self {
+    fn new(source: &'a str, options: FormatOptions, syntax: crate::syntax::SyntaxNode) -> Self {
         let line_index = LineIndex::new(source);
-        let tokens = source::collect_tokens(source);
-        let comments = tokens
-            .into_iter()
+        let comments = syntax
+            .descendants_with_tokens()
+            .filter_map(|element| element.into_token())
             .filter_map(|token| {
-                if !matches!(token.kind, source::TokenKind::Comment(_)) {
+                if token.kind() != crate::syntax::SyntaxKind::Comment {
                     return None;
                 }
+                let range = token.text_range();
+                let start_byte = u32::from(range.start()) as usize;
+                let end_byte = u32::from(range.end()) as usize;
                 Some(FormatComment {
-                    line: line_index
-                        .source_position(source, token.span.start_byte)
-                        .line,
-                    text: source[token.span.start_byte..token.span.end_byte].to_string(),
-                    span: token.span,
+                    line: line_index.source_position(source, start_byte).line,
+                    text: token.text().to_string(),
+                    span: Span::new(start_byte, end_byte),
                     emitted: false,
                 })
             })
@@ -401,7 +408,11 @@ impl<'a> SourceFormatter<'a> {
     fn format_document(mut self, document: &Document) -> String {
         let mut out = String::new();
         self.emit_body(&document.body, 0, &mut out);
-        self.emit_comments_before(document.span.end_byte, 0, &mut out);
+        let previous_line = self
+            .line_index
+            .source_position(self.source, document.body.span.end_byte)
+            .line;
+        self.emit_trivia_before(document.span.end_byte, 0, previous_line, false, &mut out);
         if !out.ends_with('\n') {
             out.push('\n');
         }
@@ -411,8 +422,13 @@ impl<'a> SourceFormatter<'a> {
     fn emit_body(&mut self, body: &ObjectBody, indent: usize, out: &mut String) {
         let mut entries = body_entries(body);
         entries.sort_by_key(BodyEntry::start_byte);
+        let mut previous_line = self
+            .line_index
+            .source_position(self.source, body.span.start_byte)
+            .line;
         for entry in entries {
-            self.emit_comments_before(entry.start_byte(), indent, out);
+            let entry_end_byte = entry.end_byte();
+            self.emit_trivia_before(entry.start_byte(), indent, previous_line, true, out);
             match entry {
                 BodyEntry::Spread(spread) => {
                     self.write_indent(out, indent);
@@ -434,11 +450,15 @@ impl<'a> SourceFormatter<'a> {
                     self.emit_field(field, indent, out);
                 }
             }
+            previous_line = self
+                .line_index
+                .source_position(self.source, entry_end_byte)
+                .line;
         }
-        self.emit_comments_before(body.span.end_byte, indent, out);
+        self.emit_trivia_before(body.span.end_byte, indent, previous_line, false, out);
     }
 
-    fn emit_field(&mut self, field: &crate::ast::Field, indent: usize, out: &mut String) {
+    fn emit_field(&mut self, field: &crate::ir::Field, indent: usize, out: &mut String) {
         self.write_indent(out, indent);
         out.push_str(&format_path(&field.path));
         match &field.value {
@@ -490,8 +510,18 @@ impl<'a> SourceFormatter<'a> {
         }
         out.push('[');
         out.push('\n');
+        let mut previous_line = self
+            .line_index
+            .source_position(self.source, span.start_byte)
+            .line;
         for (index, item) in items.iter().enumerate() {
-            self.emit_comments_before(array_item_start(item), indent + self.options.indent, out);
+            self.emit_trivia_before(
+                array_item_start(item),
+                indent + self.options.indent,
+                previous_line,
+                true,
+                out,
+            );
             self.write_indent(out, indent + self.options.indent);
             match item {
                 ArrayItem::Value(value) => {
@@ -507,31 +537,60 @@ impl<'a> SourceFormatter<'a> {
             }
             self.emit_inline_comment(array_item_span(item), out);
             out.push('\n');
+            previous_line = self
+                .line_index
+                .source_position(self.source, array_item_span(item).end_byte)
+                .line;
         }
-        self.emit_comments_before(span.end_byte, indent + self.options.indent, out);
+        self.emit_trivia_before(
+            span.end_byte,
+            indent + self.options.indent,
+            previous_line,
+            false,
+            out,
+        );
         self.write_indent(out, indent);
         out.push(']');
     }
 
-    fn emit_comments_before(&mut self, byte: usize, indent: usize, out: &mut String) {
+    fn emit_trivia_before(
+        &mut self,
+        byte: usize,
+        indent: usize,
+        mut previous_line: usize,
+        preserve_gap_to_target: bool,
+        out: &mut String,
+    ) {
         let mut index = 0;
         while index < self.comments.len() {
             if self.comments[index].emitted || self.comments[index].span.start_byte >= byte {
                 index += 1;
                 continue;
             }
+            Self::emit_blank_lines(previous_line, self.comments[index].line, out);
             self.write_indent(out, indent);
             out.push_str(self.comments[index].text.trim());
             out.push('\n');
+            previous_line = self.comments[index].line;
             self.comments[index].emitted = true;
             index += 1;
+        }
+        let target_line = self.line_index.source_position(self.source, byte).line;
+        if preserve_gap_to_target {
+            Self::emit_blank_lines(previous_line, target_line, out);
+        }
+    }
+
+    fn emit_blank_lines(previous_line: usize, next_line: usize, out: &mut String) {
+        for _ in 0..next_line.saturating_sub(previous_line.saturating_add(1)) {
+            out.push('\n');
         }
     }
 
     fn emit_inline_comment(&mut self, span: Span, out: &mut String) {
         let line = self
             .line_index
-            .source_position(self.source, span.start_byte)
+            .source_position(self.source, span.end_byte.saturating_sub(1))
             .line;
         if let Some(comment) = self.comments.iter_mut().find(|comment| {
             !comment.emitted
@@ -559,13 +618,13 @@ impl<'a> SourceFormatter<'a> {
 }
 
 enum BodyEntry<'a> {
-    Spread(&'a crate::ast::ObjectSpread),
+    Spread(&'a crate::ir::ObjectSpread),
     Include {
         path: &'a str,
         path_span: &'a Span,
         span: &'a Span,
     },
-    Field(&'a crate::ast::Field),
+    Field(&'a crate::ir::Field),
 }
 
 impl BodyEntry<'_> {
@@ -574,6 +633,14 @@ impl BodyEntry<'_> {
             BodyEntry::Spread(spread) => spread.span.start_byte,
             BodyEntry::Include { span, .. } => span.start_byte,
             BodyEntry::Field(field) => field.span.start_byte,
+        }
+    }
+
+    fn end_byte(&self) -> usize {
+        match self {
+            BodyEntry::Spread(spread) => spread.span.end_byte,
+            BodyEntry::Include { span, .. } => span.end_byte,
+            BodyEntry::Field(field) => field.span.end_byte,
         }
     }
 }
@@ -599,13 +666,13 @@ fn body_entries(body: &ObjectBody) -> Vec<BodyEntry<'_>> {
     entries
 }
 
-fn field_uses_equals(source: &str, field: &crate::ast::Field) -> bool {
+fn field_uses_equals(source: &str, field: &crate::ir::Field) -> bool {
     source
         .get(field.path_span.end_byte..field.value_start_byte())
         .is_some_and(|text| text.contains('='))
 }
 
-fn field_header_span(source: &str, field: &crate::ast::Field) -> Span {
+fn field_header_span(source: &str, field: &crate::ir::Field) -> Span {
     let end_byte = source
         .get(field.path_span.end_byte..field.span.end_byte)
         .and_then(|text| text.find('{'))
@@ -636,7 +703,7 @@ trait FieldExt {
     fn value_start_byte(&self) -> usize;
 }
 
-impl FieldExt for crate::ast::Field {
+impl FieldExt for crate::ir::Field {
     fn value_start_byte(&self) -> usize {
         self.value.start_byte()
     }
@@ -812,7 +879,7 @@ impl<'a> SemanticCollector<'a> {
                 }
             }
             AstValue::String { value, .. } => {
-                if let crate::ast::StringValue::Parts(parts) = value {
+                if let crate::ir::StringValue::Parts(parts) = value {
                     for part in parts {
                         if let StringPart::Interpolation {
                             path, path_span, ..
@@ -868,7 +935,7 @@ fn join_paths(parent: &[String], child: &SconPath) -> Vec<String> {
 fn resolve_include_path(
     file: Option<&PathBuf>,
     include_path: &str,
-    loc: &crate::ast::Location,
+    loc: &crate::ir::Location,
 ) -> Result<PathBuf> {
     validate_include_path(include_path, loc.clone())?;
     let base = file
@@ -949,14 +1016,15 @@ impl<'a> AnalysisLoader<'a> {
                 "maximum file size exceeded",
             ));
         }
-        let doc = crate::parser::parse_str(&source, Some(path.clone())).map_err(|err| Error {
-            code: if err.code == ErrorCode::InvalidRootType {
-                ErrorCode::IncludeRootTypeError
-            } else {
-                ErrorCode::IncludeParseError
-            },
-            ..err
-        })?;
+        let doc =
+            crate::lower::parse_document(&source, Some(path.clone())).map_err(|err| Error {
+                code: if err.code == ErrorCode::InvalidRootType {
+                    ErrorCode::IncludeRootTypeError
+                } else {
+                    ErrorCode::IncludeParseError
+                },
+                ..err
+            })?;
         self.stack.pop();
         self.cache.insert(path, doc.clone());
         Ok(doc)
@@ -966,7 +1034,7 @@ impl<'a> AnalysisLoader<'a> {
         &self,
         including_file: Option<&Path>,
         include_path: &str,
-        loc: crate::ast::Location,
+        loc: crate::ir::Location,
     ) -> Result<PathBuf> {
         validate_include_path(include_path, loc.clone())?;
         let base = including_file
@@ -989,7 +1057,7 @@ impl IncludeLoader for AnalysisLoader<'_> {
         &mut self,
         including_file: Option<&Path>,
         path: &str,
-        loc: crate::ast::Location,
+        loc: crate::ir::Location,
     ) -> Result<Document> {
         let resolved = self.resolve_include(including_file, path, loc.clone())?;
         self.load_canonical(resolved)
@@ -997,7 +1065,7 @@ impl IncludeLoader for AnalysisLoader<'_> {
     }
 }
 
-fn attach_include_location(err: Error, loc: crate::ast::Location) -> Error {
+fn attach_include_location(err: Error, loc: crate::ir::Location) -> Error {
     if err.span.is_none() && err.file.is_none() {
         err.at(loc)
     } else {
@@ -1005,7 +1073,7 @@ fn attach_include_location(err: Error, loc: crate::ast::Location) -> Error {
     }
 }
 
-fn validate_include_path(include_path: &str, loc: crate::ast::Location) -> Result<()> {
+fn validate_include_path(include_path: &str, loc: crate::ir::Location) -> Result<()> {
     if include_path.contains("://")
         || include_path.starts_with("classpath:")
         || include_path.contains('*')

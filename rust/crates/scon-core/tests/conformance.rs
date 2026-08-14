@@ -39,6 +39,23 @@ fn conformance_fixtures_match_rust_implementation() {
     for case in manifest.cases {
         let entry = root.join(&case.entry);
         let expected = root.join(&case.expected);
+        let source = fs::read_to_string(&entry)
+            .unwrap_or_else(|err| panic!("failed to read {}: {err}", entry.display()));
+        let syntax = scon::parse_syntax(&source);
+        assert_eq!(
+            syntax.syntax().to_string(),
+            source,
+            "conformance case `{}` was not reconstructed losslessly",
+            case.id
+        );
+        if case.kind == CaseKind::Valid {
+            assert!(
+                syntax.errors().is_empty(),
+                "valid conformance case `{}` produced syntax errors: {:?}",
+                case.id,
+                syntax.errors()
+            );
+        }
         match case.kind {
             CaseKind::Valid => {
                 let value = scon::parse_file(&entry).unwrap_or_else(|err| {

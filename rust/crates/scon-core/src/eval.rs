@@ -3,8 +3,8 @@ use std::borrow::Cow;
 use indexmap::{IndexMap, map::Entry as IndexEntry};
 use rustc_hash::FxBuildHasher;
 
-use crate::ast::*;
 use crate::error::{Error, ErrorCode, Result};
+use crate::ir::*;
 use crate::loader::IncludeLoader;
 use crate::value::{Number, Value};
 

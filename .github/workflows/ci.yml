@@ -256,10 +256,12 @@ jobs:
           case "${FUZZ_TARGET}" in
             all)
               run_target parse_str
+              run_target parse_syntax
               run_target format_source
               ;;
             parse)
               run_target parse_str
+              run_target parse_syntax
               ;;
             format_source)
               run_target format_source

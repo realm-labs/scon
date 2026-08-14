@@ -4,6 +4,11 @@
   "description": "SCON language support powered by scon-lsp.",
   "version": "0.1.0",
   "publisher": "realm-labs",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/realm-labs/scon.git"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -31,8 +36,8 @@
       "properties": {
         "scon.server.path": {
           "type": "string",
-          "default": "scon-lsp",
-          "description": "Path to the scon-lsp executable."
+          "default": "",
+          "description": "Optional path to a custom scon-lsp executable. Leave empty to use the bundled server."
         },
         "scon.format.enable": {
           "type": "boolean",
