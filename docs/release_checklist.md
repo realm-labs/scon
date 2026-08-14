@@ -20,6 +20,43 @@ cargo +nightly fuzz run format_source -- -runs=10000
 - `scon-cli`: verify `check`, `fmt`, `print`, `to-json`, `get`, and `--version`.
 - `scon-lsp`: verify diagnostics, formatting, completion, hover, go-to-definition, and document symbols.
 
+### Package Verification
+
+Run these checks from `rust/` after committing the release changes:
+
+```sh
+cargo package -p scon-core --list
+cargo package -p scon-core
+cargo test --manifest-path target/package/scon-core-0.1.0/Cargo.toml
+cargo publish -p scon-core --dry-run
+```
+
+Confirm that the package contains its README and LICENSE, and that testing the
+unpacked package does not depend on files outside the package directory.
+
+### crates.io Publication
+
+Push the release commit before publishing, then create and push the annotated
+tag only after all package verification succeeds:
+
+```sh
+git push origin master
+git tag -a v0.1.0 -m "SCON 0.1.0"
+git push origin v0.1.0
+cargo publish -p scon-core
+```
+
+Publish `scon-core` first. If the CLI and LSP are also being published, wait for
+`scon-core 0.1.0` to appear in the crates.io index before verifying and
+publishing the dependent packages:
+
+```sh
+cargo publish -p scon-cli --dry-run
+cargo publish -p scon-lsp --dry-run
+cargo publish -p scon-cli
+cargo publish -p scon-lsp
+```
+
 ## GitHub Release
 
 - Build macOS, Linux, and Windows binaries for `scon` and `scon-lsp`.

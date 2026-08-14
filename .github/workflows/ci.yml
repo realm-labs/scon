@@ -56,6 +56,10 @@ jobs:
         working-directory: rust
       - run: cargo build --workspace --exclude scon-fuzz --release
         working-directory: rust
+      - run: cargo package -p scon-core
+        working-directory: rust
+      - run: cargo test --manifest-path target/package/scon-core-0.1.0/Cargo.toml
+        working-directory: rust
 
   kotlin:
     runs-on: ubuntu-latest

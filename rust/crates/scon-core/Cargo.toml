@@ -2,6 +2,15 @@
 name = "scon-core"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+description = "Strict, deterministic configuration parsing and Serde support for SCON"
+license = "MIT"
+repository = "https://github.com/realm-labs/scon"
+documentation = "https://docs.rs/scon-core"
+readme = "README.md"
+keywords = ["configuration", "config", "parser", "serde", "hocon"]
+categories = ["config", "parser-implementations"]
+exclude = ["tests/conformance.rs"]
 
 [lib]
 name = "scon"

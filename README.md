@@ -3,6 +3,20 @@
 SCON is a strict configuration format with shared conformance fixtures and
 multiple language/tooling implementations in one repository.
 
+## Rust
+
+The Rust library is published as `scon-core` and imported as `scon`:
+
+```toml
+[dependencies]
+scon-core = "0.1"
+```
+
+```rust
+let value = scon::parse_str("name = \"demo\"").expect("valid SCON");
+assert!(matches!(value, scon::Value::Object(_)));
+```
+
 ## Repository Layout
 
 - `rust/`: Rust workspace for `scon-core`, `scon-cli`, `scon-lsp`, and fuzzing.
@@ -66,3 +80,7 @@ dotnet test
 cd swift
 swift test
 ```
+
+## License
+
+SCON is available under the [MIT License](LICENSE).
