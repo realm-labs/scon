@@ -109,6 +109,10 @@ final class SourceFormatter {
                 case '\t' -> out.append("\\t");
                 case '\b' -> out.append("\\b");
                 case '\f' -> out.append("\\f");
+                case '$' -> {
+                    if (i + 1 < value.length() && value.charAt(i + 1) == '{') out.append("\\$");
+                    else out.append(ch);
+                }
                 default -> {
                     if (Character.isISOControl(ch)) out.append(String.format("\\u%04X", (int) ch));
                     else out.append(ch);

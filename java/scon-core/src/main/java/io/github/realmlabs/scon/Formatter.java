@@ -68,7 +68,7 @@ final class Formatter {
                 case '\t' -> out.append("\\t");
                 case '\b' -> out.append("\\b");
                 case '\f' -> out.append("\\f");
-                case '$' -> out.append(escapeInterpolation ? "\\$" : "$");
+                case '$' -> out.append(escapeInterpolation || i + 1 < value.length() && value.charAt(i + 1) == '{' ? "\\$" : "$");
                 default -> {
                     if (Character.isISOControl(ch)) out.append(String.format("\\u%04X", (int) ch));
                     else out.append(ch);

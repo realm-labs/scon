@@ -53,4 +53,15 @@ final class SconMapperTest {
         assertTrue(formatted.contains("include \"base.scon\""));
         assertTrue(formatted.contains("...${extra}"));
     }
+
+    @Test
+    void formattersEscapeInterpolationSyntaxInQuotedKeys() {
+        var source = "\"\\${literal}\" = true";
+        var original = Scon.parseString(source);
+
+        for (var formatted : List.of(Scon.formatSource(source), Scon.formatValue(original))) {
+            assertTrue(formatted.contains("\"\\${literal}\""));
+            assertEquals(original, Scon.parseString(formatted));
+        }
+    }
 }

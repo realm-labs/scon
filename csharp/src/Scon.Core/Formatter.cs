@@ -20,7 +20,11 @@ internal static class Formatter
     private static string Quote(string value, bool escapeInterpolation)
     {
         var outText = new StringBuilder("\"");
-        foreach (var ch in value) outText.Append(ch switch { '"' => "\\\"", '\\' => "\\\\", '\n' => "\\n", '\r' => "\\r", '\t' => "\\t", '\b' => "\\b", '\f' => "\\f", '$' when escapeInterpolation => "\\$", _ when char.IsControl(ch) => $"\\u{(int)ch:X4}", _ => ch.ToString() });
+        for (var index = 0; index < value.Length; index++)
+        {
+            var ch = value[index];
+            outText.Append(ch switch { '"' => "\\\"", '\\' => "\\\\", '\n' => "\\n", '\r' => "\\r", '\t' => "\\t", '\b' => "\\b", '\f' => "\\f", '$' when escapeInterpolation || index + 1 < value.Length && value[index + 1] == '{' => "\\$", _ when char.IsControl(ch) => $"\\u{(int)ch:X4}", _ => ch.ToString() });
+        }
         return outText.Append('"').ToString();
     }
 }

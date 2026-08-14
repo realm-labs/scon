@@ -80,6 +80,15 @@ class AnalysisAndFormatTest {
     }
 
     @Test
+    fun sourceFormatterEscapesInterpolationSyntaxInQuotedKeys() {
+        val source = "\"\\${'$'}{literal}\" = true"
+        val formatted = formatSource(source)
+
+        assertTrue(formatted.contains("\"\\${'$'}{literal}\""))
+        assertEquals(resolveSource(source), resolveSource(formatted))
+    }
+
+    @Test
     fun supportsSourceStoreForUnsavedIncludesAndLimitsIncludeCount() {
         val files = mapOf(
             Path.of("/workspace/app.scon") to """

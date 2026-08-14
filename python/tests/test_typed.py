@@ -70,3 +70,12 @@ def test_analysis_and_source_formatter_preserve_source_constructs():
     assert "# keep me" in formatted
     assert 'include "base.scon"' in formatted
     assert "...${extra}" in formatted
+
+
+def test_formatters_escape_interpolation_syntax_in_quoted_keys():
+    source = r'"\${literal}" = true'
+    original = scon.parse_string(source)
+
+    for formatted in (scon.format_source(source), scon.format_value(original)):
+        assert r'"\${literal}"' in formatted
+        assert scon.parse_string(formatted) == original

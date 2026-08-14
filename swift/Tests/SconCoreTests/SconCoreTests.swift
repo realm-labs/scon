@@ -56,6 +56,16 @@ import Testing
         #expect(formatted.contains("include \"base.scon\""))
         #expect(formatted.contains("...${extra}"))
     }
+
+    @Test func formattersEscapeInterpolationSyntaxInQuotedKeys() throws {
+        let source = "\"\\${literal}\" = true"
+        let original = try Scon.parseString(source)
+
+        for formatted in [try Scon.formatSource(source), try Scon.formatValue(original)] {
+            #expect(formatted.contains("\"\\${literal}\""))
+            #expect(try Scon.parseString(formatted) == original)
+        }
+    }
 }
 
 private func jsonEqual(_ a: Any, _ b: Any) -> Bool {

@@ -50,7 +50,7 @@ def _is_unquoted_key(key: str) -> bool:
 
 def _quote(value: str, escape_interpolation: bool) -> str:
     out = '"'
-    for ch in value:
+    for index, ch in enumerate(value):
         if ch == '"':
             out += '\\"'
         elif ch == "\\":
@@ -65,7 +65,7 @@ def _quote(value: str, escape_interpolation: bool) -> str:
             out += "\\b"
         elif ch == "\f":
             out += "\\f"
-        elif ch == "$" and escape_interpolation:
+        elif ch == "$" and (escape_interpolation or (index + 1 < len(value) and value[index + 1] == "{")):
             out += "\\$"
         elif ord(ch) < 0x20:
             out += f"\\u{ord(ch):04X}"

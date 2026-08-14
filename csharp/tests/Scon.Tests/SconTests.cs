@@ -76,6 +76,20 @@ public sealed class SconTests
         Assert.Contains("...${extra}", formatted);
     }
 
+    [Fact]
+    public void FormattersEscapeInterpolationSyntaxInQuotedKeys()
+    {
+        var source = "\"\\${literal}\" = true";
+        var original = RealmLabs.Scon.Scon.ParseString(source);
+
+        foreach (var formatted in new[] { RealmLabs.Scon.Scon.FormatSource(source), RealmLabs.Scon.Scon.FormatValue(original) })
+        {
+            Assert.Contains("\"\\${literal}\"", formatted);
+            var parsed = Assert.IsType<SconObject>(RealmLabs.Scon.Scon.ParseString(formatted));
+            Assert.Equal(new SconBool(true), parsed.Get("${literal}"));
+        }
+    }
+
     private static JsonNode? ToJson(SconValue value) => JsonNode.Parse(JsonSerializer.Serialize(SconMapper.ToPlain(value)));
     private static bool JsonEqual(JsonNode? a, JsonNode? b)
     {

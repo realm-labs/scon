@@ -173,7 +173,7 @@ internal fun formatPath(path: AstPath): String =
 internal fun formatStringLiteral(text: String): String =
     buildString {
         append('"')
-        for (ch in text) {
+        for ((index, ch) in text.withIndex()) {
             when (ch) {
                 '"' -> append("\\\"")
                 '\\' -> append("\\\\")
@@ -182,6 +182,9 @@ internal fun formatStringLiteral(text: String): String =
                 '\t' -> append("\\t")
                 '\b' -> append("\\b")
                 '\u000C' -> append("\\f")
+                '$' -> {
+                    if (text.getOrNull(index + 1) == '{') append("\\$") else append(ch)
+                }
                 else -> {
                     if (ch.isISOControl()) {
                         append("\\u")

@@ -125,8 +125,9 @@ public static class SourceFormatter
     private static void WriteQuoted(StringBuilder output, string value)
     {
         output.Append('"');
-        foreach (var ch in value)
+        for (var index = 0; index < value.Length; index++)
         {
+            var ch = value[index];
             output.Append(ch switch
             {
                 '"' => "\\\"",
@@ -136,6 +137,7 @@ public static class SourceFormatter
                 '\t' => "\\t",
                 '\b' => "\\b",
                 '\f' => "\\f",
+                '$' when index + 1 < value.Length && value[index + 1] == '{' => "\\$",
                 _ when char.IsControl(ch) => $"\\u{(int)ch:X4}",
                 _ => ch.ToString(),
             });

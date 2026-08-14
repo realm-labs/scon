@@ -36,7 +36,9 @@ function formatKey(key: string): string {
 
 function quote(value: string, escapeInterpolation = false): string {
   let out = "\"";
-  for (const ch of value) {
+  const characters = Array.from(value);
+  for (let index = 0; index < characters.length; index++) {
+    const ch = characters[index]!;
     const code = ch.charCodeAt(0);
     if (ch === '"') out += '\\"';
     else if (ch === "\\") out += "\\\\";
@@ -45,7 +47,7 @@ function quote(value: string, escapeInterpolation = false): string {
     else if (ch === "\t") out += "\\t";
     else if (ch === "\b") out += "\\b";
     else if (ch === "\f") out += "\\f";
-    else if (ch === "$" && escapeInterpolation) out += "\\$";
+    else if (ch === "$" && (escapeInterpolation || characters[index + 1] === "{")) out += "\\$";
     else if (code < 0x20) out += `\\u${code.toString(16).padStart(4, "0").toUpperCase()}`;
     else out += ch;
   }

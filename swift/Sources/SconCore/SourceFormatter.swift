@@ -72,8 +72,10 @@ enum SourceFormatter {
     }
 
     private static func quote(_ value: String) -> String {
-        "\"" + value.flatMap { ch -> String in
-            switch ch {
+        let characters = Array(value)
+        return "\"" + characters.indices.map { index -> String in
+            let ch = characters[index]
+            return switch ch {
             case "\"": "\\\""
             case "\\": "\\\\"
             case "\n": "\\n"
@@ -81,10 +83,11 @@ enum SourceFormatter {
             case "\t": "\\t"
             case "\u{0008}": "\\b"
             case "\u{000C}": "\\f"
+            case "$" where index + 1 < characters.count && characters[index + 1] == "{": "\\$"
             case let ch where ch.unicodeScalars.allSatisfy({ $0.value < 0x20 }):
                 "\\u" + String(format: "%04X", ch.unicodeScalars.first!.value)
             default: String(ch)
             }
-        } + "\""
+        }.joined() + "\""
     }
 }

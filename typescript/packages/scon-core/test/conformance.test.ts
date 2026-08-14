@@ -44,6 +44,18 @@ test("analysis and source formatter preserve source constructs", () => {
   assert.match(formatted, /\.\.\.\$\{extra\}/);
 });
 
+test("formatters escape interpolation syntax in quoted keys", () => {
+  const source = String.raw`"\${literal}" = true`;
+  const formatted = formatSource(source);
+
+  assert.match(formatted, /^"\\\$\{literal\}" = true$/m);
+  assert.deepEqual(sconToPlain(parseString(formatted)), sconToPlain(parseString(source)));
+
+  const valueFormatted = formatValue(new Map([["${literal}", true]]));
+  assert.match(valueFormatted, /^"\\\$\{literal\}" = true$/m);
+  assert.deepEqual(sconToPlain(parseString(valueFormatted)), { "${literal}": true });
+});
+
 function normalizeNumbers(value: unknown): unknown {
   if (typeof value === "number") return Number(value);
   if (typeof value === "string" && /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(value)) return Number(value);
