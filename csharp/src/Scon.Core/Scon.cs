@@ -17,7 +17,6 @@ public static class Scon
         return resolver.Eval(Parser.ParseDocument(source, file));
     }
     public static string FormatValue(SconValue value) => Formatter.FormatValue(value);
-    public static string FormatSource(string source) => SourceFormatter.FormatSource(source);
     public static SconValue GetPath(SconValue value, string path)
     {
         var current = value;

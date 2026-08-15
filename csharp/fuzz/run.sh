@@ -10,7 +10,7 @@ bin="${root}/fuzz/bin/${target}"
 artifacts="${root}/fuzz/artifacts"
 
 case "${target}" in
-  parse|format-source) ;;
+  parse) ;;
   *)
     echo "unknown fuzz target: ${target}" >&2
     exit 2

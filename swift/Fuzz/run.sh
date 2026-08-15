@@ -10,10 +10,6 @@ case "${target}" in
     source_file="${root}/Fuzz/parse_string.swift"
     output="${root}/.build/fuzz/parse"
     ;;
-  format-source)
-    source_file="${root}/Fuzz/format_source.swift"
-    output="${root}/.build/fuzz/format-source"
-    ;;
   *)
     echo "unknown fuzz target: ${target}" >&2
     exit 2

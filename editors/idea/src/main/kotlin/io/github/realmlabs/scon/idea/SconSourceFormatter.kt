@@ -1,8 +1,35 @@
-package io.github.realmlabs.scon
+package io.github.realmlabs.scon.idea
 
-internal class SourceFormatter(
+import io.github.realmlabs.scon.AstArray
+import io.github.realmlabs.scon.AstArraySpread
+import io.github.realmlabs.scon.AstArrayValueItem
+import io.github.realmlabs.scon.AstBool
+import io.github.realmlabs.scon.AstField
+import io.github.realmlabs.scon.AstInclude
+import io.github.realmlabs.scon.AstNull
+import io.github.realmlabs.scon.AstNumber
+import io.github.realmlabs.scon.AstObject
+import io.github.realmlabs.scon.AstObjectSpread
+import io.github.realmlabs.scon.AstObjectValue
+import io.github.realmlabs.scon.AstPath
+import io.github.realmlabs.scon.AstString
+import io.github.realmlabs.scon.AstSubstitution
+import io.github.realmlabs.scon.AstValue
+import io.github.realmlabs.scon.LineIndex
+import io.github.realmlabs.scon.ParsedDocument
+import io.github.realmlabs.scon.SconToken
+import io.github.realmlabs.scon.SconTokenKind
+import io.github.realmlabs.scon.SourceSpan
+import io.github.realmlabs.scon.parseSource
+
+internal fun formatSconSource(source: String): String {
+    val document = parseSource(source)
+    return SconSourceFormatter(source, document.tokens).format(document)
+}
+
+private class SconSourceFormatter(
     private val source: String,
-    private val options: SconFormatOptions,
+    tokens: List<SconToken>,
 ) {
     private data class FormatComment(
         val line: Int,
@@ -11,8 +38,9 @@ internal class SourceFormatter(
         var emitted: Boolean = false,
     )
 
+    private val indentSize = 2
     private val lineIndex = LineIndex(source)
-    private val comments = Lexer(source, "<format>").lex()
+    private val comments = tokens
         .filter { it.kind == SconTokenKind.Comment }
         .map {
             FormatComment(
@@ -71,7 +99,7 @@ internal class SourceFormatter(
                 beforeOffset = objectValue.value.members.minOfOrNull { it.span.start } ?: objectValue.span.end,
             )
             out.append('\n')
-            emitObjectBody(objectValue.value, indent + options.indent, out)
+            emitObjectBody(objectValue.value, indent + indentSize, out)
             writeIndent(out, indent)
             out.append('}')
             emitInlineComment(field.span, out)
@@ -88,7 +116,7 @@ internal class SourceFormatter(
         when (value) {
             is AstObjectValue -> {
                 out.append("{\n")
-                emitObjectBody(value.value, indent + options.indent, out)
+                emitObjectBody(value.value, indent + indentSize, out)
                 writeIndent(out, indent)
                 out.append('}')
             }
@@ -105,10 +133,10 @@ internal class SourceFormatter(
         }
         out.append("[\n")
         for ((index, item) in array.items.withIndex()) {
-            emitCommentsBefore(item.span.start, indent + options.indent, out)
-            writeIndent(out, indent + options.indent)
+            emitCommentsBefore(item.span.start, indent + indentSize, out)
+            writeIndent(out, indent + indentSize)
             when (item) {
-                is AstArrayValueItem -> emitValue(item.value, indent + options.indent, out)
+                is AstArrayValueItem -> emitValue(item.value, indent + indentSize, out)
                 is AstArraySpread -> {
                     out.append("...")
                     out.append(formatSubstitution(item.substitution.path))
@@ -118,7 +146,7 @@ internal class SourceFormatter(
             emitInlineComment(item.span, out)
             out.append('\n')
         }
-        emitCommentsBefore(array.span.end, indent + options.indent, out)
+        emitCommentsBefore(array.span.end, indent + indentSize, out)
         writeIndent(out, indent)
         out.append(']')
     }
@@ -162,15 +190,15 @@ internal class SourceFormatter(
     }
 }
 
-internal fun formatSubstitution(path: AstPath): String =
+private fun formatSubstitution(path: AstPath): String =
     "\${${formatPath(path)}}"
 
-internal fun formatPath(path: AstPath): String =
+private fun formatPath(path: AstPath): String =
     path.segments.joinToString(".") { segment ->
         if (segment.value.isSconIdentifier()) segment.value else formatStringLiteral(segment.value)
     }
 
-internal fun formatStringLiteral(text: String): String =
+private fun formatStringLiteral(text: String): String =
     buildString {
         append('"')
         for ((index, ch) in text.withIndex()) {
@@ -182,9 +210,7 @@ internal fun formatStringLiteral(text: String): String =
                 '\t' -> append("\\t")
                 '\b' -> append("\\b")
                 '\u000C' -> append("\\f")
-                '$' -> {
-                    if (text.getOrNull(index + 1) == '{') append("\\$") else append(ch)
-                }
+                '$' -> if (text.getOrNull(index + 1) == '{') append("\\$") else append(ch)
                 else -> {
                     if (ch.isISOControl()) {
                         append("\\u")
@@ -198,7 +224,7 @@ internal fun formatStringLiteral(text: String): String =
         append('"')
     }
 
-internal fun String.isSconIdentifier(): Boolean {
+private fun String.isSconIdentifier(): Boolean {
     if (this == "include" || this == "true" || this == "false" || this == "null") return false
     if (isEmpty()) return false
     val first = first()
@@ -206,5 +232,5 @@ internal fun String.isSconIdentifier(): Boolean {
     return drop(1).all { it.isAsciiLetter() || it.isDigit() || it == '_' || it == '-' }
 }
 
-internal fun Char.isAsciiLetter(): Boolean =
+private fun Char.isAsciiLetter(): Boolean =
     this in 'a'..'z' || this in 'A'..'Z'

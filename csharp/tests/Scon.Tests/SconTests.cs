@@ -60,7 +60,7 @@ public sealed class SconTests
     }
 
     [Fact]
-    public void AnalyzesAndFormatsSourceConstructs()
+    public void AnalyzesSourceConstructs()
     {
         var source = "defaults { port = 8080 }\nserver = ${defaults.port}\nitems = [1, ...${extra}]\n";
         var analysis = RealmLabs.Scon.Scon.AnalyzeSource(source);
@@ -68,26 +68,18 @@ public sealed class SconTests
         Assert.Equal(ErrorCode.MissingReference, analysis.Diagnostics[0].Code);
         Assert.True(analysis.Symbols.Count >= 3);
         Assert.Equal(2, analysis.References.Count);
-
-        var formatted = RealmLabs.Scon.Scon.FormatSource("# keep me\ninclude \"base.scon\"\ndefaults { port = 8080 }\nserver = ${defaults.port}\nitems = [1, ...${extra}]\n");
-        Assert.NotNull(RealmLabs.Scon.Scon.AnalyzeSource(formatted).Parsed);
-        Assert.Contains("# keep me", formatted);
-        Assert.Contains("include \"base.scon\"", formatted);
-        Assert.Contains("...${extra}", formatted);
     }
 
     [Fact]
-    public void FormattersEscapeInterpolationSyntaxInQuotedKeys()
+    public void ValueFormatterEscapesInterpolationSyntaxInQuotedKeys()
     {
         var source = "\"\\${literal}\" = true";
         var original = RealmLabs.Scon.Scon.ParseString(source);
 
-        foreach (var formatted in new[] { RealmLabs.Scon.Scon.FormatSource(source), RealmLabs.Scon.Scon.FormatValue(original) })
-        {
-            Assert.Contains("\"\\${literal}\"", formatted);
-            var parsed = Assert.IsType<SconObject>(RealmLabs.Scon.Scon.ParseString(formatted));
-            Assert.Equal(new SconBool(true), parsed.Get("${literal}"));
-        }
+        var formatted = RealmLabs.Scon.Scon.FormatValue(original);
+        Assert.Contains("\"\\${literal}\"", formatted);
+        var parsed = Assert.IsType<SconObject>(RealmLabs.Scon.Scon.ParseString(formatted));
+        Assert.Equal(new SconBool(true), parsed.Get("${literal}"));
     }
 
     private static JsonNode? ToJson(SconValue value) => JsonNode.Parse(JsonSerializer.Serialize(SconMapper.ToPlain(value)));

@@ -5,7 +5,6 @@
   "scripts": {
     "build": "tsc -p tsconfig.base.json",
     "fuzz:parse": "pnpm build && jazzer packages/scon-core/fuzz/parse-string.mjs",
-    "fuzz:format-source": "pnpm build && jazzer packages/scon-core/fuzz/format-source.mjs",
     "test": "pnpm build && node --test \"packages/*/test/*.test.js\"",
     "typecheck": "tsc -p tsconfig.base.json --noEmit"
   },

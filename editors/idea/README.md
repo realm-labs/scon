@@ -30,4 +30,4 @@ Implemented native features:
 - go to definition for substitutions and includes
 - hover documentation for resolved substitution values
 - structure view for object paths
-- `Code > Format SCON File`, backed by `kotlin/scon-core.formatSource`
+- `Code > Format SCON File`, backed by the plugin's own source formatter

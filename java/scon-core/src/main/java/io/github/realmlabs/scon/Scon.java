@@ -44,10 +44,6 @@ public final class Scon {
         return Formatter.formatValue(value);
     }
 
-    public static String formatSource(String source) {
-        return SourceFormatter.formatSource(source);
-    }
-
     public static SconValue getPath(SconValue value, String path) {
         SconValue current = value;
         for (String segment : path.split("\\.")) {

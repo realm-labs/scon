@@ -43,28 +43,21 @@ import Testing
         #expect(try Scon.decode(try Scon.encode(cfg), as: Config.self) == cfg)
     }
 
-    @Test func analysisAndSourceFormatter() throws {
+    @Test func analysisPreservesSourceConstructs() throws {
         let source = "defaults { port = 8080 }\nserver = ${defaults.port}\nitems = [1, ...${extra}]\n"
         let analysis = Scon.analyzeSource(source)
         #expect(analysis.diagnostics.map(\.code) == [.MissingReference])
         #expect(analysis.symbols.count >= 3)
         #expect(analysis.references.count == 2)
-
-        let formatted = try Scon.formatSource("# keep me\ninclude \"base.scon\"\ndefaults { port = 8080 }\nserver = ${defaults.port}\nitems = [1, ...${extra}]\n")
-        #expect(Scon.analyzeSource(formatted).parsed != nil)
-        #expect(formatted.contains("# keep me"))
-        #expect(formatted.contains("include \"base.scon\""))
-        #expect(formatted.contains("...${extra}"))
     }
 
-    @Test func formattersEscapeInterpolationSyntaxInQuotedKeys() throws {
+    @Test func valueFormatterEscapesInterpolationSyntaxInQuotedKeys() throws {
         let source = "\"\\${literal}\" = true"
         let original = try Scon.parseString(source)
 
-        for formatted in [try Scon.formatSource(source), try Scon.formatValue(original)] {
-            #expect(formatted.contains("\"\\${literal}\""))
-            #expect(try Scon.parseString(formatted) == original)
-        }
+        let formatted = try Scon.formatValue(original)
+        #expect(formatted.contains("\"\\${literal}\""))
+        #expect(try Scon.parseString(formatted) == original)
     }
 }
 

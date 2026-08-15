@@ -47,48 +47,6 @@ class AnalysisAndFormatTest {
     }
 
     @Test
-    fun formatsSourceWhilePreservingCommentsAndCompositionSyntax() {
-        val source = """
-            # root
-            defaults{ # inline
-            port=8080
-            }
-            server={host="127.0.0.1",ports=[ # ports
-            ...${'$'}{base_ports},9090]}
-            include "./extra.scon"
-        """.trimIndent()
-
-        val formatted = formatSource(source)
-
-        assertEquals(
-            "# root\n" +
-                "defaults { # inline\n" +
-                "  port = 8080\n" +
-                "}\n" +
-                "server = {\n" +
-                "  host = \"127.0.0.1\"\n" +
-                "  ports = [\n" +
-                "    # ports\n" +
-                "    ...${'$'}{base_ports},\n" +
-                "    9090\n" +
-                "  ]\n" +
-                "}\n" +
-                "include \"./extra.scon\"\n",
-            formatted,
-        )
-        parseSource(formatted)
-    }
-
-    @Test
-    fun sourceFormatterEscapesInterpolationSyntaxInQuotedKeys() {
-        val source = "\"\\${'$'}{literal}\" = true"
-        val formatted = formatSource(source)
-
-        assertTrue(formatted.contains("\"\\${'$'}{literal}\""))
-        assertEquals(resolveSource(source), resolveSource(formatted))
-    }
-
-    @Test
     fun supportsSourceStoreForUnsavedIncludesAndLimitsIncludeCount() {
         val files = mapOf(
             Path.of("/workspace/app.scon") to """

@@ -32,10 +32,6 @@ public data class SconLimits(
     val maxObjectDepth: Int = 512,
 )
 
-public data class SconFormatOptions(
-    val indent: Int = 2,
-)
-
 public fun parseSource(
     source: String,
     options: SconParseOptions = SconParseOptions(),
@@ -99,11 +95,3 @@ public fun parseValueFile(
     options: SconResolveOptions = SconResolveOptions(),
 ): SconValue =
     resolveFile(path, options)
-
-public fun formatSource(
-    source: String,
-    options: SconFormatOptions = SconFormatOptions(),
-): String {
-    val document = parseSource(source)
-    return SourceFormatter(source, options).format(document)
-}

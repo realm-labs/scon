@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { analyzeSource, formatSource, formatValue, parseFile, parseString, SconError, sconToPlain } from "../src/index.js";
+import { analyzeSource, formatValue, parseFile, parseString, SconError, sconToPlain } from "../src/index.js";
 
 type Manifest = { cases: Case[] };
 type Case = { id: string; description: string; entry: string; kind: "valid" | "invalid"; expected: string };
@@ -29,28 +29,16 @@ for (const entry of manifest.cases) {
   });
 }
 
-test("analysis and source formatter preserve source constructs", () => {
+test("analysis preserves source constructs", () => {
   const source = "defaults { port = 8080 }\nserver = ${defaults.port}\nitems = [1, ...${extra}]\n";
   const analysis = analyzeSource(source);
   assert.equal(analysis.diagnostics.length, 1);
   assert.equal(analysis.diagnostics[0]?.code, "MissingReference");
   assert.ok(analysis.symbols.length >= 3);
   assert.equal(analysis.references.length, 2);
-
-  const formatted = formatSource("# keep me\ninclude \"base.scon\"\ndefaults { port = 8080 }\nserver = ${defaults.port}\nitems = [1, ...${extra}]\n");
-  assert.ok(analyzeSource(formatted).parsed);
-  assert.match(formatted, /# keep me/);
-  assert.match(formatted, /include "base\.scon"/);
-  assert.match(formatted, /\.\.\.\$\{extra\}/);
 });
 
-test("formatters escape interpolation syntax in quoted keys", () => {
-  const source = String.raw`"\${literal}" = true`;
-  const formatted = formatSource(source);
-
-  assert.match(formatted, /^"\\\$\{literal\}" = true$/m);
-  assert.deepEqual(sconToPlain(parseString(formatted)), sconToPlain(parseString(source)));
-
+test("value formatter escapes interpolation syntax in quoted keys", () => {
   const valueFormatted = formatValue(new Map([["${literal}", true]]));
   assert.match(valueFormatted, /^"\\\$\{literal\}" = true$/m);
   assert.deepEqual(sconToPlain(parseString(valueFormatted)), { "${literal}": true });

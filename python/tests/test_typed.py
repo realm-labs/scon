@@ -52,30 +52,17 @@ def test_typed_errors():
         scon.from_scon("name = 1", Config)
 
 
-def test_analysis_and_source_formatter_preserve_source_constructs():
+def test_analysis_preserves_source_constructs():
     source = "defaults { port = 8080 }\nserver = ${defaults.port}\nitems = [1, ...${extra}]\n"
     analysis = scon.analyze_source(source)
     assert [diagnostic.code for diagnostic in analysis.diagnostics] == ["MissingReference"]
     assert len(analysis.symbols) >= 3
     assert len(analysis.references) == 2
 
-    formatted = scon.format_source(
-        "# keep me\n"
-        'include "base.scon"\n'
-        "defaults { port = 8080 }\n"
-        "server = ${defaults.port}\n"
-        "items = [1, ...${extra}]\n"
-    )
-    assert scon.analyze_source(formatted).parsed is not None
-    assert "# keep me" in formatted
-    assert 'include "base.scon"' in formatted
-    assert "...${extra}" in formatted
-
-
-def test_formatters_escape_interpolation_syntax_in_quoted_keys():
+def test_value_formatter_escapes_interpolation_syntax_in_quoted_keys():
     source = r'"\${literal}" = true'
     original = scon.parse_string(source)
 
-    for formatted in (scon.format_source(source), scon.format_value(original)):
-        assert r'"\${literal}"' in formatted
-        assert scon.parse_string(formatted) == original
+    formatted = scon.format_value(original)
+    assert r'"\${literal}"' in formatted
+    assert scon.parse_string(formatted) == original

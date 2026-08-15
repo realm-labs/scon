@@ -24,7 +24,7 @@ on:
           - csharp
           - swift
       fuzz_target:
-        description: "Fuzz target to run"
+        description: "Fuzz target to run (format_source is Rust only)"
         required: false
         default: "all"
         type: choice
@@ -159,6 +159,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :idea-plugin:test
+        working-directory: kotlin
       - run: ./gradlew :idea-plugin:buildPlugin
         working-directory: kotlin
       - run: ./gradlew :idea-plugin:verifyPlugin
@@ -278,13 +280,12 @@ jobs:
           case "${FUZZ_TARGET}" in
             all)
               go test ./... -run=^$ -fuzz=FuzzParseString -fuzztime="${FUZZ_SECONDS}s"
-              go test ./... -run=^$ -fuzz=FuzzFormatSource -fuzztime="${FUZZ_SECONDS}s"
               ;;
             parse)
               go test ./... -run=^$ -fuzz=FuzzParseString -fuzztime="${FUZZ_SECONDS}s"
               ;;
             format_source)
-              go test ./... -run=^$ -fuzz=FuzzFormatSource -fuzztime="${FUZZ_SECONDS}s"
+              echo "format_source is not provided by the Go implementation"
               ;;
             *)
               echo "unknown fuzz target: ${FUZZ_TARGET}" >&2
@@ -303,13 +304,13 @@ jobs:
 
           case "${FUZZ_TARGET}" in
             all)
-              run_target all
+              run_target parse
               ;;
             parse)
               run_target parse
               ;;
             format_source)
-              run_target format_source
+              echo "format_source is maintained by the IDEA plugin, not the Kotlin implementation"
               ;;
             *)
               echo "unknown fuzz target: ${FUZZ_TARGET}" >&2
@@ -329,13 +330,12 @@ jobs:
           case "${FUZZ_TARGET}" in
             all)
               run_target "ParserParseFuzzTest"
-              run_target "ParserFormatSourceFuzzTest"
               ;;
             parse)
               run_target "ParserParseFuzzTest"
               ;;
             format_source)
-              run_target "ParserFormatSourceFuzzTest"
+              echo "format_source is not provided by the Java implementation"
               ;;
             *)
               echo "unknown fuzz target: ${FUZZ_TARGET}" >&2
@@ -356,13 +356,12 @@ jobs:
           case "${FUZZ_TARGET}" in
             all)
               run_target packages/scon-core/fuzz/parse-string.mjs
-              run_target packages/scon-core/fuzz/format-source.mjs
               ;;
             parse)
               run_target packages/scon-core/fuzz/parse-string.mjs
               ;;
             format_source)
-              run_target packages/scon-core/fuzz/format-source.mjs
+              echo "format_source is not provided by the TypeScript implementation"
               ;;
             *)
               echo "unknown fuzz target: ${FUZZ_TARGET}" >&2
@@ -382,13 +381,12 @@ jobs:
           case "${FUZZ_TARGET}" in
             all)
               run_target fuzz/parse_string_fuzz.py
-              run_target fuzz/format_source_fuzz.py
               ;;
             parse)
               run_target fuzz/parse_string_fuzz.py
               ;;
             format_source)
-              run_target fuzz/format_source_fuzz.py
+              echo "format_source is not provided by the Python implementation"
               ;;
             *)
               echo "unknown fuzz target: ${FUZZ_TARGET}" >&2
@@ -402,13 +400,12 @@ jobs:
           case "${FUZZ_TARGET}" in
             all)
               ./fuzz/run.sh parse "${FUZZ_SECONDS}"
-              ./fuzz/run.sh format-source "${FUZZ_SECONDS}"
               ;;
             parse)
               ./fuzz/run.sh parse "${FUZZ_SECONDS}"
               ;;
             format_source)
-              ./fuzz/run.sh format-source "${FUZZ_SECONDS}"
+              echo "format_source is not provided by the C# implementation"
               ;;
             *)
               echo "unknown fuzz target: ${FUZZ_TARGET}" >&2
@@ -422,13 +419,12 @@ jobs:
           case "${FUZZ_TARGET}" in
             all)
               ./fuzz/run.sh parse "${FUZZ_SECONDS}"
-              ./fuzz/run.sh format-source "${FUZZ_SECONDS}"
               ;;
             parse)
               ./fuzz/run.sh parse "${FUZZ_SECONDS}"
               ;;
             format_source)
-              ./fuzz/run.sh format-source "${FUZZ_SECONDS}"
+              echo "format_source is not provided by the Swift implementation"
               ;;
             *)
               echo "unknown fuzz target: ${FUZZ_TARGET}" >&2

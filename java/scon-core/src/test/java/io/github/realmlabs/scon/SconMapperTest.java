@@ -39,29 +39,22 @@ final class SconMapperTest {
     }
 
     @Test
-    void analyzesAndFormatsSourceConstructs() {
+    void analyzesSourceConstructs() {
         var source = "defaults { port = 8080 }\nserver = ${defaults.port}\nitems = [1, ...${extra}]\n";
         var analysis = Scon.analyzeSource(source);
         assertEquals(1, analysis.diagnostics().size());
         assertEquals(ErrorCode.MissingReference, analysis.diagnostics().get(0).code());
         assertTrue(analysis.symbols().size() >= 3);
         assertEquals(2, analysis.references().size());
-
-        var formatted = Scon.formatSource("# keep me\ninclude \"base.scon\"\ndefaults { port = 8080 }\nserver = ${defaults.port}\nitems = [1, ...${extra}]\n");
-        assertNotNull(Scon.analyzeSource(formatted).parsed());
-        assertTrue(formatted.contains("# keep me"));
-        assertTrue(formatted.contains("include \"base.scon\""));
-        assertTrue(formatted.contains("...${extra}"));
     }
 
     @Test
-    void formattersEscapeInterpolationSyntaxInQuotedKeys() {
+    void valueFormatterEscapesInterpolationSyntaxInQuotedKeys() {
         var source = "\"\\${literal}\" = true";
         var original = Scon.parseString(source);
 
-        for (var formatted : List.of(Scon.formatSource(source), Scon.formatValue(original))) {
-            assertTrue(formatted.contains("\"\\${literal}\""));
-            assertEquals(original, Scon.parseString(formatted));
-        }
+        var formatted = Scon.formatValue(original);
+        assertTrue(formatted.contains("\"\\${literal}\""));
+        assertEquals(original, Scon.parseString(formatted));
     }
 }
