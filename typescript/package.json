@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "@jazzer.js/core": "^4.0.0",
-    "@types/node": "^20.0.0",
+    "@types/node": "^26.3.0",
     "typescript": "^5.9.0",
     "zod": "^4.1.0"
   }
